@@ -65,6 +65,14 @@ end
 local cases = {}
 local function case(name, fn) cases[#cases + 1] = { name = name, fn = fn } end
 
+case("JSON keeps UTF-8 names intact and escapes ASCII controls", function()
+  local name = "交握的手 / 兜帽与头发 / 闭眼" .. string.char(0, 1, 10, 31) .. '"\\'
+  local encoded = wire.encode(name)
+  check(utf8.len(encoded) ~= nil, "invalid UTF-8")
+  check(not encoded:find("[%z\1-\31]"), "unescaped control byte")
+  same(wire.decode(encoded), name)
+end)
+
 case("new rgb sprite snapshot has the documented shape", function()
   local r = call("new_sprite", { width = 4, height = 3, colorMode = "rgb" })
   check(r.sprite == true and r.width == 4 and r.height == 3 and type(r.spriteId) == "number", "new_sprite result")

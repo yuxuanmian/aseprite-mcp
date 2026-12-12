@@ -16,7 +16,7 @@ local function encode(value)
     return string.format("%.17g", value)
   end
   if kind == "string" then
-    return '"' .. value:gsub('[%c"\\]', function(ch)
+    return '"' .. value:gsub('[%z\1-\31"\\]', function(ch)
       local named = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
       return named[ch] or string.format("\\u%04x", ch:byte())
     end) .. '"'

@@ -1,5 +1,7 @@
 import { deform, shift } from "./deform.ts";
 import type { DeformOptions } from "./deform.ts";
+import { adjustContour, contour, mirror, transform } from "./geometry.ts";
+import type { Affine } from "./geometry.ts";
 import {
   boundsOf,
   clone,
@@ -11,7 +13,10 @@ import {
   point,
   selectMask,
 } from "./mask.ts";
-import type { Combine, ComponentOptions, Selection } from "./mask.ts";
+import type { Combine, ComponentOptions, Selection, XY } from "./mask.ts";
+import { shade, border, texture, remapRamp, paletteGroups } from "./paint.ts";
+import { path, stamp } from "./path.ts";
+import type { Command } from "./path.ts";
 import type { ImageHandle } from "./program.ts";
 import * as R from "./raster.ts";
 import { diagnose, difference } from "./region-check.ts";
@@ -341,6 +346,29 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
   const draw = (op: (cv: R.Canvas) => number) => paint(edit, mask, op);
   const move = (op: (cv: R.Canvas) => number) => paint(edit, mask, op, true);
   return {
+    adjustContour: (o: Parameters<typeof adjustContour>[1]) =>
+      move((c) => adjustContour(c, o)),
+    contour: (o?: Parameters<typeof contour>[1]) =>
+      contour(mask ? masked(edit, mask) : edit, o),
+    innerOutline: (colors: string[]) => draw((c) => border(c, colors)),
+    mirror: (o: Parameters<typeof mirror>[1]) => draw((c) => mirror(c, o)),
+    paletteGroups: (o?: Parameters<typeof paletteGroups>[1]) =>
+      paletteGroups(mask ? masked(edit, mask) : edit, o),
+    path: (commands: Command[], o: Parameters<typeof path>[2]) =>
+      draw((c) => path(c, commands, o)),
+    remapRamp: (o: Parameters<typeof remapRamp>[1]) =>
+      draw((c) => remapRamp(c, o)),
+    rim: (colors: string[], light: XY = [-1, -1]) =>
+      draw((c) => border(c, colors, light)),
+    shade: (o?: Parameters<typeof shade>[1]) => draw((c) => shade(c, o)),
+    stamp: (
+      ref: {
+        image: number;
+      },
+      o: Parameters<typeof stamp>[2]
+    ) => draw((c) => stamp(c, source.picture(ref), o)),
+    texture: (o: Parameters<typeof texture>[1]) => draw((c) => texture(c, o)),
+    transform: (o: Affine) => move((c) => transform(c, o)),
     ...regionViews(source, box, base, edit, () => mask),
     ...spatial(
       source.spaces,
@@ -370,7 +398,9 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
     outline: (color?: string, options?: R.OutlineOptions) =>
       draw((c) => R.outline(c, color, options)),
     paste: (
-      ref: { image: number },
+      ref: {
+        image: number;
+      },
       options: R.MapOptions & R.RectOptions = {}
     ) => draw((c) => paste(c, source.picture(ref), options)),
     pick: (col: number, row: number) =>
@@ -383,7 +413,12 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
       ) {
         throw new Error("Tile rows must fit their rect.");
       }
-      return draw((c) => drawMap(c, tile.palette, tile.rows, { x: tx, y: ty }));
+      return draw((c) =>
+        drawMap(c, tile.palette, tile.rows, {
+          x: tx,
+          y: ty,
+        })
+      );
     },
     px: (points: R.Point[]) => {
       for (const [col, row] of points) {
@@ -398,7 +433,13 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
       set(combineMask(mask, selectMask(edit, spec, source.picture), mode)),
     shift: (dx: number, dy: number) => move((c) => shift(c, dx, dy)),
     shiftRows: (points: R.RowOffsets) =>
-      move((c) => R.reshape(c, { left: points, right: points, span: "row" })),
+      move((c) =>
+        R.reshape(c, {
+          left: points,
+          right: points,
+          span: "row",
+        })
+      ),
     shrink: (n = 1) => set(growMask(edit, mask, n, true)),
     smartRead: (o: Parameters<typeof smartRead>[1] = {}) =>
       smartRead(

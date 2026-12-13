@@ -888,7 +888,7 @@ const rowOffsets = (
 
 // Share a horizontal reference across rows by default. Measuring a pointed tip on
 // its own would give a two-pixel detail the same extra width as the entire hem.
-const visibleSpans = (
+export const visibleSpans = (
   { data, width, height }: Canvas,
   span: "bounds" | "row"
 ) => {

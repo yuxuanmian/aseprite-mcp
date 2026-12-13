@@ -77,3 +77,95 @@ test("smartRead splits a 160-color area and limits reads to changed pixels", asy
  `);
   assert.deepEqual(result.value, [1, null, [0, 0, 3, 3], 1, 0]);
 });
+
+const setupArt = `
+const s=await sprite({new:[20,20]})
+const c=s.cel("Layer 1"),r=c.region([0,0,20,20])
+`;
+test("Bezier strokes, filled paths, stamping and symmetry preserve pixels outside the mask", async (t) => {
+  const { run, rejects } = await setup(t);
+  const res = await run(`${setupArt}
+ r.path([["M",2,5],["Q",4,1,7,5],["C",7,6,6,8,5,8],["L",2,8],["Z"]],{color:"#123",fill:"#abc"})
+ const colors=[r.pick(2,5),r.pick(4,6),r.pick(7,5)]
+ r.select({rect:[0,0,10,10]})
+ r.mirror({axis:"x"})
+ const outside=r.diff().outside
+ r.deselect()
+ r.mirror({axis:"x"})
+ const single=r.select({rect:[2,5,1,1]})
+ const dot=r.extract({trim:true})
+ r.deselect()
+ const n=r.stamp(dot,{path:[["M",1,15],["L",9,15]],spacing:2})
+ return [colors,outside,r.pick(17,5),single,n,r.pick(9,15)]
+ `);
+  assert.deepEqual(res.value, [
+    ["#112233", "#aabbcc", "#112233"],
+    0,
+    "#112233",
+    1,
+    5,
+    "#112233",
+  ]);
+  await rejects(
+    `${setupArt}r.path([["M",0,0]],{width:3,color:"#fff"})`,
+    /rect/u
+  );
+});
+test("contour offsets stretch a column, pivot transforms stay bounded and reversible at right angles", async (t) => {
+  const { run, rejects } = await setup(t);
+  const res = await run(`${setupArt}
+ r.map({k:"#abc"},["kkk","kkk","kkk"],{x:3,y:4})
+ const edge=r.contour({side:"bottom",simplify:1})
+ r.adjustContour({side:"bottom",offsets:[[3,0],[4,2],[5,0]]})
+ const tip=r.pick(4,8)
+ r.apply()
+ r.transform({pivot:[4,5],rotate:90})
+ const left=r.pick(1,5)
+ r.transform({pivot:[4,5],rotate:-90})
+ const same=r.diff().pixels
+ r.transform({pivot:[4,5],rotate:23})
+ return [edge,tip,left,same,r.extract().colors()]
+ `);
+  assert.deepEqual(res.value, [
+    [
+      [
+        [3, 6],
+        [5, 6],
+      ],
+    ],
+    "#aabbcc",
+    "#aabbcc",
+    0,
+    ["#aabbcc"],
+  ]);
+  await rejects(
+    `${setupArt}r.px([[0,0,"#fff"]]);r.transform({translate:[-2,0]})`,
+    /leave/u
+  );
+});
+test("ramp projection, seeded texture, shading and border bands preserve alpha", async (t) => {
+  const { run } = await setup(t);
+  const res = await run(`${setupArt}
+ r.path([["M",1,1],["L",8,1],["L",8,8],["L",1,8],["Z"]],{color:"#8888",fill:true})
+ const groups=r.paletteGroups()
+ r.remapRamp({from:["#888","#fff"],to:["#246","#ace"]})
+ const mapped=r.pick(3,3)
+ r.shade({light:[0,-1],colors:["#111","#eee"]})
+ const top=r.pick(1,1)
+ r.innerOutline(["#111","#999"])
+ r.rim(["#ffa"],[0,-1])
+ const edge=[r.pick(1,1),r.pick(2,2),r.pick(3,3)]
+ const o={colors:["#f00","#0f0"],seed:17}
+ const first=r.texture(o)
+ return [groups[0].hue,mapped,top,edge,first>0,r.texture(o),r.bounds()]
+ `);
+  assert.deepEqual(res.value, [
+    null,
+    "#22446688",
+    "#eeeeee88",
+    ["#ffffaa88", "#99999988", "#eeeeee88"],
+    true,
+    0,
+    [1, 1, 8, 8],
+  ]);
+});

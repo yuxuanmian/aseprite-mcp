@@ -72,13 +72,18 @@ const byte = (value: number, label: string) => {
 };
 
 // Even-odd scan conversion through integer pixel centres. Include the polygon boundary.
-const polygonMask = (cv: R.Canvas, vertices: XY[], out: Uint8Array) => {
+export const polygonMask = (
+  cv: R.Canvas,
+  vertices: XY[],
+  out: Uint8Array,
+  limit = 256
+) => {
   if (
     !Array.isArray(vertices) ||
     vertices.length < 3 ||
-    vertices.length > 256
+    vertices.length > limit
   ) {
-    throw new Error("select: a polygon needs 3 to 256 points.");
+    throw new Error(`A polygon needs 3 to ${limit} points.`);
   }
   for (const v of vertices) {
     point(cv, v);

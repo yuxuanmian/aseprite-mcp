@@ -272,6 +272,10 @@ Rules:
 
 Use `const a = await s.analyze({preview:true,colors:true,components:true})` for numbered layer bounds, centroids and pixel counts. Pick a layer by its 1-based ID with `a.region(1, 8)`, or use `s.cel("arm").region("bounds", 8)`. Query a stack with `s.probe([x,y])`. Regions can convert coordinates, find the closest two visible pixels, measure overlap and align edges. `r.smartRead({focus:"changes",padding:2})` splits large or colorful areas into independent palette tiles. Pass an edited tile to `r.putTile(tile)`. See `help("space")`.
 
+### Drawing on a Region
+
+Use `r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})` to draw curves and fill shapes. `r.stamp` places parts along a path and `r.mirror` reflects one side. Use `r.contour({side:"bottom"})` to trace an edge and `r.adjustContour({side:"bottom",offsets:[[0,0],[8,2]]})` to extend it. `r.transform({pivot:[6,5],rotate:20})` rotates about a local point. Include padding for movement and check thin details after resampling. Use `paletteGroups`, `remapRamp`, `shade`, `innerOutline`, `rim` and seeded `texture` to paint inside existing shapes. See `help("paint")`.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.

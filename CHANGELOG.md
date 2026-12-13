@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added pixel paths, stamps, mirroring, contour editing, pivot transforms and masked color and lighting operations.
+
 - Added numbered sprite analysis, probing, Region alignment, coordinate conversion and paged pixel maps.
 
 - Regions support masks, anchor deformation, sparse row patches, composite previews, frame differences and opt-in pixel repairs. Use `components()` to locate connected artwork and `part()` to reuse cutouts and masks across programs. See `help("masks")` and `help("review")`.

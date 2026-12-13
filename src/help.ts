@@ -11,7 +11,7 @@ ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, stri
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
 lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
 use(name): void  // top-level use("style") loads a saved library
-help(topic?): string  // maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
+help(topic?): string  // paint, space, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
   analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
@@ -68,6 +68,7 @@ return await s.view({ critique: true })`;
 
 type HelpTopic =
   | "space"
+  | "paint"
   | "animation"
   | "conflicts"
   | "critique"
@@ -276,6 +277,28 @@ await part("cuff-mask",r.mask())
 - await part() lists names. await part("cuff") loads an Image. await part("cuff",img) immediately writes
   part-cuff.png in the allowed sprites folder, replacing any prior copy independently of apply/undo.
   Names use 1-60 lowercase letters, digits, underscores or hyphens. For reusable functions see help("lib").`,
+  paint: `Region drawing in local coordinates
+r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})
+- M moves, L lines, Q control + end, C two controls + end, Z closes. Place all points and the square
+  brush inside the region. width defaults to 1. pixelPerfect:false keeps staircase corners on curves.
+  fill:true uses the stroke color. Each filled subpath closes independently.
+- r.stamp(image,{points:[[1,2],[6,2]]}) or {path:commands,spacing:4,offset:[0,0]} repeats a transparent
+  cutout. Spacing counts traced pixels. r.mirror({axis:"x",at:7.5,from:"low"}) copies left to right,
+  including transparency. Use y for rows, high for reverse. Destination pixels respect the mask.
+- r.contour({side:"bottom",simplify:1}) returns runs of local points, split at empty columns. Other
+  sides top, left, right. simplify is in pixels. r.adjustContour({side:"bottom",offsets:[[0,0],[8,2]]})
+  stretches each column to its new edge. Use [y,dx] on left/right. Positive moves right or down.
+- r.transform({pivot:[5,6],rotate:15,scale:[1,1.1],flip:"h",shear:[0,0],translate:[1,0]})
+  flips, scales, shears, rotates clockwise in degrees around the pivot (default Region center), then
+  translates. Nearest-neighbor sampling. Leave space and inspect details after scaling or rotating.
+- r.paletteGroups({bins:12,limit:128}) groups common colors by hue, neutrals separately, dark to light.
+  r.remapRamp({from:["#222","#ddd"],to:["#238","#fea"],tolerance:0.05,preserveLightness:false})
+  projects nearby colors onto the source ramp in OKLab, then samples the target at the same position.
+- r.shade({light:[-1,-1],steps:4,strength:0.16}) adds stepped lightness across visible bounds.
+  Supply colors:[dark,...,light] to use a fixed ramp. r.innerOutline(["#234","#789"]) paints successive
+  inner bands. r.rim(["#ffe"],[-1,-1]) lights edges facing a direction (sign per axis).
+  r.texture({colors:["#abc"],density:0.2,seed:1}) scatters deterministic flecks. These color operations
+  retain pixel alpha. Masks restrict destinations. The Region boundary counts as an edge.`,
   palette: `Sprite palette, colour mode and quantize
 - s.palette() returns the sprite's palette as "#rrggbbaa", index 0 first. It is not the same as palette(name),
   which loads and saves named palettes in your workspace.
@@ -386,6 +409,7 @@ const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
 // Most useful first; the agent reads this list in order.
 const TOPIC_ORDER: readonly HelpTopic[] = [
   "maps",
+  "paint",
   "space",
   "region",
   "masks",

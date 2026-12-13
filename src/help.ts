@@ -38,8 +38,8 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect | "bounds", padding?): Region  // smartRead, select, path, stroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
-  map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
+  region(rect | "bounds", padding?): Region  // smartRead, patch, select, path, stroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
+  map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // text or [offset,...parts]. See help("maps")
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
   outline(color?, o?: { mode?: "selective"|"outside"|"inside"; rect? }): number  // selective needs no colour
@@ -256,6 +256,11 @@ return await r.compare(choices,{composite:true,scale:3})
 - A palette maps one-character keys to colours; each row string is one line of pixels, left to right.
   c.map({ k: "#1a1c2c", r: "#b13e53", w: "#f4f4f4" }, ["..kk..", ".krrk.", "krwrrk"], { x: 4, y: 2 })
 - "." and space leave the pixel unchanged. Map a key to "#00000000" to erase. Rows may differ in length.
+- c.map, r.map and r.patch also accept [xOffset,...parts] rows. Each part is a literal string or
+  [key,count] with one character and a positive integer. [5,"k",["a",6],"k"] means ".....kaaaaaak".
+  Offsets add to options.x before flipping. A compact row can span at most 4096 pixels.
+  r.read({rect:[0,0,8,8]}); r.patch({3:[5,["a",6]],4:[4,"a.a"]}) reuses keys from that Region's read.
+  Keys such as digits or "*" keep their literal meanings. A repeat of "." or space also skips pixels.
 - flip: "h" mirrors each row, "v" reverses the row order, "hv" both. Use it for symmetric parts.
 - Repeated parts: keep their rows in a const and map them at several x/y offsets (or flip them).
 - read({ rect, palette }) returns the same format. Pass your palette so known colours keep their keys;
@@ -412,7 +417,8 @@ return r.apply()
   review panels and counts. See help("review") for comparing frames, check(), repair() and diff().
 - r.pick(x,y) returns a hex colour. await r.inspect({rect:[2,3,8,4],rows:true}) includes a small read()
   with the picture. Too many colours yields rowError and the image. r.patch({3:"a.b",6:"aa"},{x:2})
-  uses local row numbers and the last read palette. Supply {palette:{e:"#00000000"}} to add an eraser.
+  uses local row numbers and the last read palette. For per-row offsets and runs, use
+  r.patch({3:[4,"a.b"],6:[2,["a",8]]}) as in help("maps"). Supply {palette:{e:"#00000000"}} to add an eraser.
 - r.apply() stages changed pixels only and returns the count. Conflicting draft edits throw. Apply before
   structural changes. Use s.view() after apply for the composite. Omit apply for a preview-only run.
   Region handles last one program. Save r.draft("name") to resume later. See help("drafts") for variants

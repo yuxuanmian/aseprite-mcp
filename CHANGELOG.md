@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added per-row offsets and repeated keys to Cel and Region maps and sparse Region patches. Horizontal flips now respect Unicode pixel keys.
+
 - Added multi-layer variants, composite comparisons and named drafts with all-layer conflict checks. Regions can smooth one contour with bounded displacement.
 
 - Added variable-width Region strokes with weighted color bands and single-pass two-point fitting using local points or named anchors.

@@ -1,6 +1,6 @@
 // Every per-pixel loop. A Canvas is one full-canvas RGBA cel; ops overwrite (no blending) and return the
 // number of pixels whose visible value changed. All alpha-0 pixels count as the same colour.
-import { wholeNumber } from "./check.ts";
+import { MAX_CANVAS, wholeNumber } from "./check.ts";
 import {
   normHex,
   parseHex,
@@ -66,6 +66,62 @@ export interface DitherOptions {
 export interface ReadOptions extends RectOptions {
   palette?: Palette;
 }
+export type MapRow =
+  | string
+  | [offset: number, ...parts: (string | [key: string, count: number])[]];
+
+// Tuples are unambiguous even when digits, punctuation or emoji are palette keys.
+// Check repeat bounds before allocating strings. Plain rows retain normal clipping.
+const expandRow = (row: unknown): string => {
+  if (typeof row === "string") {
+    return row;
+  }
+  if (!Array.isArray(row) || row.length < 2) {
+    throw new Error("map: expected a string or [offset, ...parts].");
+  }
+  let columns = wholeNumber("row offset", row[0], 0);
+  if (columns >= MAX_CANVAS) {
+    throw new Error("map: row offset is too large.");
+  }
+  const out = [".".repeat(columns)];
+  for (const part of row.slice(1)) {
+    if (typeof part === "string") {
+      columns += [...part].length;
+      out.push(part);
+    } else {
+      if (
+        !Array.isArray(part) ||
+        part.length !== 2 ||
+        typeof part[0] !== "string" ||
+        [...part[0]].length !== 1
+      ) {
+        throw new Error(
+          "map: expected a literal string or [single key, positive count]."
+        );
+      }
+      const count = wholeNumber("repeat count", part[1]);
+      columns += count;
+      if (columns <= MAX_CANVAS) {
+        out.push(part[0].repeat(count));
+      }
+    }
+    if (columns > MAX_CANVAS) {
+      throw new Error("map: compact row exceeds the canvas limit.");
+    }
+  }
+  return out.join("");
+};
+export const expandRows = (rows: unknown): string[] => {
+  if (!Array.isArray(rows)) {
+    throw new TypeError(
+      "map: rows must be an array of strings or compact rows."
+    );
+  }
+  if (rows.length > MAX_CANVAS && rows.some(Array.isArray)) {
+    throw new Error("map: too many compact rows.");
+  }
+  return rows.map(expandRow);
+};
 /** The `map` format: a palette and one string per row. */
 export interface PixelRows {
   palette: Palette;
@@ -181,7 +237,9 @@ export const flipRows = (rows: string[], flip?: Flip): string[] => {
   const vertical = flip === "v" || flip === "hv";
   const width = Math.max(0, ...rows.map((r) => [...r].length));
   const mirrored = horizontal
-    ? rows.map((r) => [...r.padEnd(width, ".")].toReversed().join(""))
+    ? rows.map(
+        (r) => ".".repeat(width - [...r].length) + [...r].toReversed().join("")
+      )
     : rows;
   return vertical ? mirrored.toReversed() : mirrored;
 };

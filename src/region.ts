@@ -123,12 +123,10 @@ const planChanges = (
 const drawMap = (
   cv: R.Canvas,
   palette: R.Palette,
-  rows: string[],
+  input: R.MapRow[],
   options: R.MapOptions = {}
 ) => {
-  if (!Array.isArray(rows) || rows.some((row) => typeof row !== "string")) {
-    throw new Error("region.map: expected an array of strings.");
-  }
+  const rows = R.expandRows(input);
   let columns = 0;
   for (const row of rows) {
     columns = Math.max(columns, [...row].length);
@@ -303,7 +301,7 @@ const regionViews = (
     };
   };
   const patch = (
-    rows: Record<string, string>,
+    rows: Record<string, R.MapRow>,
     o: { x?: number; palette?: R.Palette } = {}
   ) => {
     const pal = { ...last, ...o.palette };
@@ -473,7 +471,7 @@ const regionHandle = (
     height,
     invert: () =>
       set(mask ? mask.map((a) => 1 - a) : new Uint8Array(width * height)),
-    map: (palette: R.Palette, rows: string[], options?: R.MapOptions) =>
+    map: (palette: R.Palette, rows: R.MapRow[], options?: R.MapOptions) =>
       draw((c) => drawMap(c, palette, rows, options)),
     mask: () => extract(true),
     outline: (color?: string, options?: R.OutlineOptions) =>

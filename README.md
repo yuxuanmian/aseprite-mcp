@@ -349,6 +349,22 @@ After shifting rows, try `r.smoothContour({side:"right",strength:0.75,maxShift:1
 
 This fork uses protocol 4. Install extension 0.5.0 together with the daemon and restart Aseprite. `s.cel("cloth").region("selection", 2)` snapshots the native selection including holes and separate islands as the initial mask, with two pixels of protected padding. `r.mask()` extracts it. Editing the Region mask leaves the editor selection untouched. Other APIs that accept `"selection"` and `s.selection()` still use the rectangular bounds.
 
+### Short rows and repeated colors
+
+`c.map`, `r.map` and `r.patch` accept both strings and `[xOffset, ...parts]` rows. Each part is a string or a pair like `["a", 6]` for six copies of one key. Offsets add to `options.x` before flipping. Dots and spaces skip existing pixels. Transparent colors erase them. A compact row including its offset can span up to 4096 pixels.
+
+```js
+const r = (await sprite()).cel("glove").region("bounds", 4);
+r.read({ rect: [0, 0, 8, 8], palette: { a: "#fff", k: "#345" } });
+r.patch(
+  { 3: [4, "k", ["a", 6], "k"], 4: [5, "a.a"], 5: [6, ["e", 2]] },
+  { palette: { e: "#00000000" } }
+);
+return await r.inspect({ compare: true, diff: true });
+```
+
+Row 3 starts at local x=4. Row 4 leaves its middle pixel unchanged. Row 5 erases two pixels. `patch` reuses the palette from the last `read` on that Region. Pass `palette` explicitly to use a different Region's keys.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.

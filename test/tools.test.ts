@@ -501,3 +501,38 @@ test("smoothing is bounded, respects masks, and keeps thin details, palette and 
     ["#aabbcc"],
   ]);
 });
+
+test("compact rows share map, patch, masks, skips, transparent erasers and read palette semantics", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ const pal={a:"#abc",k:"#123",e:"#00000000","2":"#f00","*":"#0f0"}
+ r.map(pal,[[2,"k",["a",6],"k"],[3,["a",4]],"....2*"],{x:1,y:2})
+ r.read({rect:[0,2,15,3],palette:pal})
+ r.select({rect:[2,2,10,6]})
+ r.patch({2:[3,".",["e",2]," a"],3:[2,["k",4],"2*"],4:"a",5:[0,["a",15]]},{x:1,palette:{e:"#00000000"}})
+ r.deselect()
+ const rows=r.read({palette:pal,rect:[0,2,19,4]}).rows
+ r.apply()
+ return [rows,c.read({palette:pal,rect:[0,2,19,4]}).rows]`);
+  const expected = ["...ka..aaak", "...kkkk2*", ".....2*", "..aaaaaaaaaa"];
+  assert.deepEqual(a.value, [expected, expected]);
+});
+test("compact Cel rows flip on pixel boundaries, including Unicode keys", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ const p={"⭐":"#abc","🟠":"#0ff",b:"#000"}
+ c.map(p,[[1,["🟠",3]],[0,"b⭐"]],{flip:"hv",x:1,y:1})
+ return c.read({palette:p,rect:[0,1,6,2]}).rows`);
+  assert.deepEqual(a.value, ["...⭐b", ".🟠🟠🟠"]);
+});
+test("malformed runs, overflow and bad keys cannot leave a partial row or patch", async (t) => {
+  const { run, rejects } = await setup(t);
+  const a = await run(`${setupArt}
+ const p={a:"#abc"}
+ const bad=[[1,["a",1e12]],[0,["a",0]],[0,["a",1.5]],[0,["aa",1]],[-1,"a"],[18,["a",3]],[0,"b"]]
+ let errors=0
+ for(const row of bad)try{r.patch({1:"aa",2:row},{palette:p})}catch(e){errors++}
+ return [errors,r.diff().pixels]`);
+  assert.deepEqual(a.value, [7, 0]);
+  await rejects(`${setupArt} c.map({a:"#abc"},["a",[1,["a",1e20]]])`, /limit/u);
+});

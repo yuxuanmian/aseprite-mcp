@@ -351,13 +351,7 @@ const onionGhosts = (
   };
 };
 
-const checkMap: (
-  palette: R.Palette | undefined,
-  rows: unknown
-) => asserts rows is string[] = (palette, rows) => {
-  if (!Array.isArray(rows) || rows.some((r) => typeof r !== "string")) {
-    throw new Error("map: rows must be an array of strings.");
-  }
+const checkMap = (palette: R.Palette | undefined, rows: string[]) => {
   const keys = new Set(Object.keys(palette ?? {}));
   for (const [j, row] of rows.entries()) {
     for (const ch of row) {
@@ -560,8 +554,9 @@ const celHandle = (
     line: (x0, y0, x1, y1, color) =>
       draw("line", (c) => R.line(c, x0, y0, x1, y1, color)),
     map: (palette, rows, o) => {
-      checkMap(palette, rows);
-      return draw("map", (c) => R.map(c, palette, rows, o));
+      const expanded = R.expandRows(rows);
+      checkMap(palette, expanded);
+      return draw("map", (c) => R.map(c, palette, expanded, o));
     },
     outline: (color, o) => {
       const [col, opts] =

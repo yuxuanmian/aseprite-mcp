@@ -278,6 +278,37 @@ Use `const a = await s.analyze({preview:true,colors:true,components:true})` for 
 
 Use `r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})` to draw curves and fill shapes. `r.stamp` places parts along a path and `r.mirror` reflects one side. Use `r.contour({side:"bottom"})` to trace an edge and `r.adjustContour({side:"bottom",offsets:[[0,0],[8,2]]})` to extend it. `r.transform({pivot:[6,5],rotate:20})` rotates about a local point. Include padding for movement and check thin details after resampling. Use `paletteGroups`, `remapRamp`, `shade`, `innerOutline`, `rim` and seeded `texture` to paint inside existing shapes. See `help("paint")`.
 
+For tapered arms and ribbons, set widths at equal intervals along the stroke and specify relative color band weights. A rightward stroke paints the first band on top. A single Bézier path works in place of the polyline. The brush clips at the Region and mask. Fit an existing part with two local points or named Sprite anchors. Include the targets and leave room around the art. Inspect small details after resampling.
+
+```js
+const r = (await sprite()).cel("arm").region([0, 0, 32, 24]);
+r.stroke(
+  [
+    [6, 8],
+    [12, 12],
+    [20, 10],
+  ],
+  {
+    widths: [6, 5, 3],
+    bands: [
+      ["#fec", 3],
+      ["#954", 1],
+    ],
+  }
+);
+r.fit({
+  from: [
+    [6, 8],
+    [20, 10],
+  ],
+  to: [
+    [6, 8],
+    [21, 13],
+  ],
+});
+return await r.inspect({ compare: true, composite: true });
+```
+
 ### Comparing variants across calls
 
 ```js

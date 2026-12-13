@@ -8,7 +8,11 @@ import { difference } from "./region-check.ts";
 import type { SpriteDraft } from "./session.ts";
 
 const marker = "aseprite-mcp:anchor";
-const anchor = (d: SpriteDraft, name: string, p?: XY | null): XY | null => {
+export const anchor = (
+  d: SpriteDraft,
+  name: string,
+  p?: XY | null
+): XY | null => {
   if (typeof name !== "string" || !name.length) {
     throw new Error("Use a nonempty anchor name.");
   }

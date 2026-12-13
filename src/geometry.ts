@@ -1,3 +1,4 @@
+import { point } from "./mask.ts";
 import type { XY } from "./mask.ts";
 import * as R from "./raster.ts";
 
@@ -229,4 +230,44 @@ export const mirror = (
     next.data.set(cv.data.subarray(i * 4, i * 4 + 4), dest * 4);
   }
   return replacePixels(cv, next);
+};
+
+type Landmark = XY | string;
+type Landmarks = [Landmark, Landmark];
+export const fit = (
+  cv: R.Canvas,
+  o: { from: Landmarks; to: Landmarks },
+  resolve: (name: string) => XY
+) => {
+  const vector = (points: Landmarks) => {
+    if (!Array.isArray(points) || points.length !== 2) {
+      throw new Error("fit: supply two points per pair.");
+    }
+    const [pivot, end] = points.map((p) => {
+      const xy = typeof p === "string" ? resolve(p) : p;
+      point(cv, xy);
+      return xy;
+    });
+    const dx = end[0] - pivot[0];
+    const dy = end[1] - pivot[1];
+    const length = Math.hypot(dx, dy);
+    if (!length) {
+      throw new Error("fit: each pair needs two distinct points.");
+    }
+    return { angle: Math.atan2(dy, dx), length, pivot };
+  };
+  const from = vector(o.from);
+  const to = vector(o.to);
+  const translate: XY = [
+    to.pivot[0] - from.pivot[0],
+    to.pivot[1] - from.pivot[1],
+  ];
+  const rotate =
+    ((((to.angle - from.angle) * 180) / Math.PI + 540) % 360) - 180;
+  return {
+    pivot: from.pivot,
+    rotate,
+    scale: to.length / from.length,
+    translate,
+  };
 };

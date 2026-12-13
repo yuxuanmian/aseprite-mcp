@@ -37,7 +37,7 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect | "bounds", padding?): Region  // smartRead, select, path, transform, variants, inspect, apply. See help("region")
+  region(rect | "bounds", padding?): Region  // smartRead, select, path, stroke, fit, variants, inspect, apply. See help("region"), help("paint")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -317,6 +317,13 @@ r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})
 - M moves, L lines, Q control + end, C two controls + end, Z closes. Place all points and the square
   brush inside the region. width defaults to 1. pixelPerfect:false keeps staircase corners on curves.
   fill:true uses the stroke color. Each filled subpath closes independently.
+- r.stroke([[3,4],[9,8],[16,6]],{widths:[5,4,2],bands:[["#fec",3],["#954",1]]})
+  Accepts a polyline or one M/L/Q/C/Z path. Widths (1..64) interpolate at equal fractions of arc length.
+  Use color:"#abc" or up to 32 [color,positiveWeight] bands. On a rightward path they run top to bottom.
+  Round joins, nearest segment at crossings. The brush clips to the Region and mask. Keep points inside.
+- r.fit({from:["shoulder",[10,8]],to:["shoulder",[12,9]]}) maps two distinct points onto two others.
+  Use local integer points or existing sprite anchor names within the Region. Returns pivot, translate,
+  rotate, scale and pixels. One nearest-neighbor pass. A move outside the Region or mask throws.
 - r.stamp(image,{points:[[1,2],[6,2]]}) or {path:commands,spacing:4,offset:[0,0]} repeats a transparent
   cutout. Spacing counts traced pixels. r.mirror({axis:"x",at:7.5,from:"low"}) copies left to right,
   including transparency. Use y for rows, high for reverse. Destination pixels respect the mask.

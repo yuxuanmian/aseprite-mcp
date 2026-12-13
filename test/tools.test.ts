@@ -305,3 +305,65 @@ test("artist changes above the alphabet limit remain readable as tiles", async (
  return [!!edit.rowError,edit.rows.length,tiles.tiles.length,await s.changes()]`);
   assert.deepEqual(res.value, [true, 0, 4, []]);
 });
+
+test("stroke interpolates by path length with exact band ratios and even widths", async (t) => {
+  const { run, rejects } = await setup(t);
+  const res = await run(`${setupArt}
+ r.stroke([[2,8],[3,8],[16,8]],{widths:[2,4,6],bands:[["#abc",1],["#123",3]]})
+ const column=x=>Array.from({length:20},(_,y)=>r.pick(x,y)).filter(c=>c!=="#00000000")
+ return [column(2).length,column(9),column(16).length]`);
+  assert.deepEqual(res.value, [
+    2,
+    ["#aabbcc", "#112233", "#112233", "#112233"],
+    6,
+  ]);
+  await rejects(
+    `${setupArt}r.stroke([[0,0],[3,3]],{widths:[0,1],color:"#123"})`,
+    /widths/u
+  );
+  await rejects(
+    `${setupArt}r.stroke([[0,0],[3,3]],{widths:[2],bands:[["#123",-2]]})`,
+    /weight/u
+  );
+});
+test("stroke bends stay joined, clip to the mask and preserve holes and the original palette", async (t) => {
+  const { run } = await setup(t);
+  const res = await run(`${setupArt}
+ r.stroke([["M",0,2],["Q",8,2,8,9],["L",15,9],["C",17,9,17,12,17,17]],{widths:[2,5,3],color:"#fff"})
+ const total=r.components().total
+ r.clear()
+ r.select({rect:[0,0,12,18]});r.select({rect:[4,2,1,1]},"subtract")
+ r.stroke([[0,2],[9,2],[9,10],[18,10]],{widths:[5,3],color:"#123"})
+ return [total,r.pick(4,2),r.pick(9,2),r.pick(12,10),r.diff().outside,r.components().total]`);
+  assert.deepEqual(res.value, [1, "#00000000", "#112233", "#00000000", 0, 1]);
+});
+test("two-point fit converts sprite anchors to local points and lands on both targets", async (t) => {
+  const { run, rejects } = await setup(t);
+  const res = await run(`${setupArt}
+ s.anchor("肩",[5,6]);s.anchor("腕",[12,13])
+ const arm=c.region([3,3,15,15])
+ arm.px([[2,3,"#f00"],[7,3,"#0f0"]])
+ const pose=arm.fit({from:["肩",[7,3]],to:[[3,2],"腕"]})
+ return [pose.scale,pose.translate,pose.pivot,arm.pick(3,2),arm.pick(9,10)]`);
+  assert.deepEqual(res.value, [2, [1, -1], [2, 3], "#ff0000", "#00ff00"]);
+  await rejects(
+    `${setupArt}r.fit({from:[[1,2],[1,2]],to:[[2,2],[3,2]]})`,
+    /distinct/u
+  );
+  await rejects(
+    `${setupArt}r.fit({from:[[1,2],[2,2]],to:[[3,2],[3,2]]})`,
+    /distinct/u
+  );
+  await rejects(
+    `${setupArt}r.fit({from:[[1,1],[2,2]],to:[[0,0],[20,20]]})`,
+    /inside/u
+  );
+  await rejects(
+    `${setupArt}r.px([[15,4,"#fff"]]); r.fit({from:[[1,1],[2,1]],to:[[0,0],[3,0]]})`,
+    /padding/u
+  );
+  await rejects(
+    `${setupArt}r.px([[1,1,"#fff"]]);r.select({rect:[0,0,4,4]}); r.fit({from:[[1,1],[2,1]],to:[[5,5],[6,5]]})`,
+    /mask/u
+  );
+});

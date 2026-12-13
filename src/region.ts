@@ -2,7 +2,7 @@ import { wholeNumber } from "./check.ts";
 import { deform, shift } from "./deform.ts";
 import type { DeformOptions } from "./deform.ts";
 import type { RegionState } from "./drafts.ts";
-import { adjustContour, contour, mirror, transform } from "./geometry.ts";
+import { adjustContour, contour, fit, mirror, transform } from "./geometry.ts";
 import type { Affine } from "./geometry.ts";
 import {
   boundsOf,
@@ -26,6 +26,7 @@ import type { CheckOptions } from "./region-check.ts";
 // Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
 import { spatial, smartRead } from "./spatial.ts";
 import type { Space, Tile } from "./spatial.ts";
+import { stroke } from "./stroke.ts";
 
 interface Reference {
   frame?: number;
@@ -50,6 +51,7 @@ type Inspect = (
 ) => Promise<{ path: string; width: number; height: number }>;
 
 interface RegionSource {
+  anchor: (name: string) => XY | null;
   layer: string;
   frame: number;
   save: (name: string, box: R.Rect, snapshot: RegionState) => string;
@@ -398,6 +400,16 @@ const regionHandle = (
       move((c) => adjustContour(c, o)),
     contour: (o?: Parameters<typeof contour>[1]) =>
       contour(mask ? masked(edit, mask) : edit, o),
+    fit: (o: Parameters<typeof fit>[1]) => {
+      const pose = fit(edit, o, (name) => {
+        const p = source.anchor(name);
+        if (!p) {
+          throw new Error("Unknown anchor.");
+        }
+        return [p[0] - x, p[1] - y];
+      });
+      return { ...pose, pixels: move((c) => transform(c, pose)) };
+    },
     innerOutline: (colors: string[]) => draw((c) => border(c, colors)),
     mirror: (o: Parameters<typeof mirror>[1]) => draw((c) => mirror(c, o)),
     paletteGroups: (o?: Parameters<typeof paletteGroups>[1]) =>
@@ -415,6 +427,8 @@ const regionHandle = (
       },
       o: Parameters<typeof stamp>[2]
     ) => draw((c) => stamp(c, source.picture(ref), o)),
+    stroke: (input: Command[] | XY[], o: Parameters<typeof stroke>[2]) =>
+      draw((c) => stroke(c, input, o)),
     texture: (o: Parameters<typeof texture>[1]) => draw((c) => texture(c, o)),
     transform: (o: Affine) => move((c) => transform(c, o)),
     ...regionViews(source, box, base, edit, () => mask),

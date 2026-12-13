@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added variable-width Region strokes with weighted color bands and single-pass two-point fitting using local points or named anchors.
+
 - Analysis now counts pixels covered by opaque layers. Artist changes exceeding the character palette retain their coordinates with a recovery hint.
 
 - Protocol 4 requires extension 0.5.0. Regions now import native irregular selections including holes and disjoint parts.

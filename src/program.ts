@@ -22,7 +22,7 @@ import { lint } from "./lint.ts";
 import type { LintOptions, LintResult } from "./lint.ts";
 import { components, inside } from "./mask.ts";
 import type { ComponentOptions } from "./mask.ts";
-import { motion } from "./motion.ts";
+import { anchor, motion } from "./motion.ts";
 import * as R from "./raster.ts";
 import { createRegion } from "./region.ts";
 import type { RegionHandle } from "./region.ts";
@@ -413,6 +413,7 @@ const openRegion = (
   const ro = (f = frame, path = layer) => canvas(draft.readable(path, f));
   return createRegion(
     {
+      anchor: (name) => anchor(draft, name),
       composite: (area, pixels, f = frame) => {
         inside(ro(f), area);
         const patch = pixels

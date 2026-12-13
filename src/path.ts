@@ -16,7 +16,7 @@ interface Stroke {
   pixelPerfect?: boolean;
   fill?: string | boolean;
 }
-const sample = (points: XY[], t: number): XY => {
+const sample = (points: XY[], t: number, continuous: boolean): XY => {
   const work = [...points];
   for (let n = work.length - 1; n > 0; n -= 1) {
     for (let i = 0; i < n; i += 1) {
@@ -26,7 +26,9 @@ const sample = (points: XY[], t: number): XY => {
       ];
     }
   }
-  return [Math.round(work[0][0]), Math.round(work[0][1])];
+  return continuous
+    ? work[0]
+    : [Math.round(work[0][0]), Math.round(work[0][1])];
 };
 const append = (out: XY[], p: XY, smooth: boolean) => {
   const b = out.at(-1);
@@ -47,7 +49,12 @@ const append = (out: XY[], p: XY, smooth: boolean) => {
   }
   out.push(p);
 };
-export const trace = (cv: Canvas, commands: Command[], smooth = true) => {
+export const trace = (
+  cv: Canvas,
+  commands: Command[],
+  smooth = true,
+  continuous = false
+) => {
   if (
     !Array.isArray(commands) ||
     !commands.length ||
@@ -98,7 +105,11 @@ export const trace = (cv: Canvas, commands: Command[], smooth = true) => {
       throw new Error("Path is too long.");
     }
     for (let j = 1; j <= steps; j += 1) {
-      append(run, sample(pts, j / steps), smooth && pts.length > 2);
+      append(
+        run,
+        sample(pts, j / steps, continuous),
+        !continuous && smooth && pts.length > 2
+      );
     }
   }
   return paths;

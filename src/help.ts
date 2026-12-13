@@ -6,6 +6,7 @@ Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>  // no args = the active sprite
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
 image(path): Promise<Image>  // PNG: width, height, read, colors, downscale, components
+draft(name?, {remove?}?): Promise<Region|string[]|boolean> // help("drafts")
 part(name?, image?): Promise<Image|string|string[]>  // save, load or list cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
@@ -69,6 +70,7 @@ return await s.view({ critique: true })`;
 type HelpTopic =
   | "space"
   | "paint"
+  | "drafts"
   | "animation"
   | "conflicts"
   | "critique"
@@ -131,6 +133,21 @@ const TOPICS: Record<HelpTopic, string> = {
 - Style: light from the top-left. Avoid pure black outlines on coloured areas; outline() with the default
   selective mode derives a darker, cooler edge from each neighbour. Draw flat shapes first, then shading,
   then highlights, then outline.`,
+  drafts: `Named drafts and variants
+const r=(await sprite()).cel("hair").region("bounds",8)
+const choices=r.variants(3)
+choices.forEach((v,i)=>{v.shift(i+1,0);v.draft("hair-"+i)})
+return await r.compare(choices,{composite:true,scale:3})
+- variants(n) clones local edits and mask independently, 1..12. Use a normal JS loop to edit them.
+  compare shows this Region first, then each choice. diffs compare each against the first panel.
+  Use the same sprite, layer, frame and rectangle. Apply just one choice with choices[i].apply().
+- r.draft(name) immediately caches a snapshot including mask and original pixels. No sprite write.
+  Names: 1-60 letters, numbers, dot, dash, underscore. Reusing a name replaces it on the same sprite.
+  In a later program: const choice=await draft("hair-1"); return choice.apply()
+  await draft() lists names. await draft("hair-1",{remove:true}) forgets one.
+- Temporary daemon memory, shared by its callers. Up to 64 entries within the draft byte limit.
+  Expires after 30 minutes or on reconnect/restart. Keep the sprite open. Structure changes may
+  invalidate a draft. Overlapping edits conflict at apply. Use part() for permanent cutouts.`,
   export: `Export and reference images
 - await s.export("slime", { scale: 4, gif: true }) writes slime.png (the sprite sheet), slime.json and slime.gif
   next to each other; a name such as "slime" or "slime.png" means the sprites folder. Pending edits are committed
@@ -409,6 +426,7 @@ const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
 // Most useful first; the agent reads this list in order.
 const TOPIC_ORDER: readonly HelpTopic[] = [
   "maps",
+  "drafts",
   "paint",
   "space",
   "region",

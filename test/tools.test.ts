@@ -169,3 +169,33 @@ test("ramp projection, seeded texture, shading and border bands preserve alpha",
     [1, 1, 8, 8],
   ]);
 });
+
+test("variants and named drafts isolate edits, respect masks, detect conflicts and expire on reconnect", async (t) => {
+  const { run, rejects, link } = await setup(t);
+  let generation = 1;
+  Object.assign(link, { connectionId: () => generation });
+  await run(`${setupArt}c.px([[5,5,"#f00"]])`);
+  const a =
+    await run(`const r=(await sprite()).cel("Layer 1").region("bounds",4)
+ r.select({rect:[3,3,5,5]})
+ const v=r.variants(2)
+ v.forEach((a,i)=>{a.shift(i+1,0); a.draft("方案"+i)})
+ const info=await r.compare(v,{scale:2,composite:true})
+ return [r.diff().pixels,info.width,info.diffs.map(d=>d.pixels)]
+ `);
+  assert.deepEqual(a.commit, []);
+  assert.deepEqual(a.value, [0, 58, [2, 2]]);
+  const b = await run(
+    'const r=await draft("方案1");return [await draft(),r.px([[0,0,"#fff"]]),r.apply()]'
+  );
+  assert.deepEqual(b.value, [["方案0", "方案1"], 0, 2]);
+  await run(
+    'const s=await sprite(); await s.undo(); s.cel("Layer 1").px([[5,5,"#0ff"]])'
+  );
+  await rejects('return (await draft("方案0")).apply()', /conflicting/u);
+  await run('await draft("方案1",{remove:true})');
+  const list = await run("return await draft()");
+  assert.deepEqual(list.value, ["方案0"]);
+  generation += 1;
+  await rejects('return await draft("方案0")', /expired/u);
+});

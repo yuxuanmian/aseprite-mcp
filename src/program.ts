@@ -11,6 +11,8 @@ import { analyze, probe } from "./analyze.ts";
 import { messageOf, wholeNumber } from "./check.ts";
 import { decodePng, encodePng } from "./codecs.ts";
 import { ramp } from "./color.ts";
+import { regionCache } from "./drafts.ts";
+import type { RegionCache, RegionState } from "./drafts.ts";
 import type { Workspace } from "./files.ts";
 import { help } from "./help.ts";
 import { listLibs, mapError, prepare, readLib, saveLib } from "./library.ts";
@@ -223,6 +225,7 @@ export interface SpriteHandle {
 }
 
 interface Run {
+  drafts: RegionCache;
   spaces: Space[];
   session: SpriteSession;
   handles: Map<number, SpriteHandle>;
@@ -384,6 +387,80 @@ const loadedImage = (run: Run, ref: { image: number }): R.Canvas => {
   return run.loaded[ref.image];
 };
 
+const signature = (d: SpriteDraft) =>
+  JSON.stringify([
+    d.name,
+    d.width,
+    d.height,
+    d.frames(),
+    d.colorMode,
+    d.layers(),
+  ]);
+const openRegion = (
+  run: Run,
+  draft: SpriteDraft,
+  layer: string,
+  frame: number,
+  box: R.Rect,
+  initial?: RegionState
+) => {
+  const canvas = (data: Uint8Array) => ({
+    data,
+    height: draft.height,
+    width: draft.width,
+  });
+  const ro = (f = frame, path = layer) => canvas(draft.readable(path, f));
+  return createRegion(
+    {
+      composite: (area, pixels, f = frame) => {
+        inside(ro(f), area);
+        const patch = pixels
+          ? { layer, pixels, x: area[0], y: area[1] }
+          : undefined;
+        return R.crop(draft.flatten(f, patch), area);
+      },
+      frame,
+      image: (picture) => imageHandle(run, picture),
+      inspect: (frames, o) =>
+        run.saveView(
+          draft.name,
+          renderSpriteView(frames, {
+            background: o.background,
+            grid: gridOption(o.grid),
+            origin: o.rect ? [o.rect[0], o.rect[1]] : [0, 0],
+            rulers: o.rulers === true,
+            scale: o.scale,
+          })
+        ),
+      layer,
+      picture: (ref) => loadedImage(run, ref),
+      read: ro,
+      reserve: (bytes) => {
+        if (bytes > run.regionBytesLeft) {
+          throw new Error(
+            "region: this program exceeds the region memory limit. Use smaller regions or split the work."
+          );
+        }
+        run.regionBytesLeft -= bytes;
+      },
+      save: (name, area, snapshot) =>
+        run.drafts.save(name, {
+          ...snapshot,
+          box: area,
+          frame,
+          layer,
+          signature: signature(draft),
+          sprite: draft.id,
+        }),
+      spaces: run.spaces,
+      sprite: draft.id,
+      write: () => canvas(draft.writable(layer, frame)),
+    },
+    box,
+    initial
+  );
+};
+
 const celHandle = (
   run: Run,
   draft: SpriteDraft,
@@ -473,41 +550,11 @@ const celHandle = (
       if (!box) {
         throw new Error("No artwork for region bounds.");
       }
-      return createRegion(
-        {
-          composite: (area, pixels, f = frame) => {
-            inside(ro(f), area);
-            const patch = pixels
-              ? { layer, pixels, x: area[0], y: area[1] }
-              : undefined;
-            return R.crop(draft.flatten(f, patch), area);
-          },
-          image: (picture) => imageHandle(run, picture),
-          inspect: (frames, o) =>
-            run.saveView(
-              draft.name,
-              renderSpriteView(frames, {
-                background: o.background,
-                grid: gridOption(o.grid),
-                origin: o.rect ? [o.rect[0], o.rect[1]] : [0, 0],
-                rulers: o.rulers === true,
-                scale: o.scale,
-              })
-            ),
-          picture: (ref) => loadedImage(run, ref),
-          read: ro,
-          reserve: (bytes) => {
-            if (bytes > run.regionBytesLeft) {
-              throw new Error(
-                "region: this program exceeds the region memory limit. Use smaller regions or split the work."
-              );
-            }
-            run.regionBytesLeft -= bytes;
-          },
-          spaces: run.spaces,
-          sprite: draft.id,
-          write: cv,
-        },
+      return openRegion(
+        run,
+        draft,
+        layer,
+        frame,
         padded(draft, inside(ro(), box), padding)
       );
     },
@@ -564,6 +611,7 @@ export const createRuntime = ({
   ) => Promise<ExecuteResult>;
 } => {
   const lim: Limits = { ...DEFAULT_LIMITS, ...limits };
+  const drafts = regionCache(link, lim.draftBytes);
   const store = createSpriteStore({ draftBytes: lim.draftBytes, link });
 
   /** Writes <name>.png + <name>.json (the sheet) and/or <name>.gif, only after every part encoded. */
@@ -751,6 +799,22 @@ export const createRuntime = ({
   };
 
   const globals = (run: Run) => ({
+    async draft(name?: string, options?: { remove?: boolean }) {
+      if (name === undefined) {
+        return drafts.list();
+      }
+      if (options?.remove) {
+        return drafts.remove(name);
+      }
+      const saved = drafts.load(name);
+      const d = await run.session.open({ id: saved.sprite });
+      if (drafts.load(name) !== saved || signature(d) !== saved.signature) {
+        throw new Error(
+          "Draft sprite or structure changed. Read a new region."
+        );
+      }
+      return openRegion(run, d, saved.layer, saved.frame, saved.box, saved);
+    },
     help: (topic?: unknown) => help(topic),
     async image(path: unknown): Promise<ImageHandle> {
       const abs = await workspace.resolvePath(path, ".png");
@@ -827,6 +891,7 @@ export const createRuntime = ({
     const t0 = Date.now();
     const run: Run = {
       clips: new Map(),
+      drafts,
       handles: new Map(),
       images: [],
       libraries: new Set(),

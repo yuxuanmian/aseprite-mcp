@@ -276,6 +276,20 @@ Use `const a = await s.analyze({preview:true,colors:true,components:true})` for 
 
 Use `r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})` to draw curves and fill shapes. `r.stamp` places parts along a path and `r.mirror` reflects one side. Use `r.contour({side:"bottom"})` to trace an edge and `r.adjustContour({side:"bottom",offsets:[[0,0],[8,2]]})` to extend it. `r.transform({pivot:[6,5],rotate:20})` rotates about a local point. Include padding for movement and check thin details after resampling. Use `paletteGroups`, `remapRamp`, `shade`, `innerOutline`, `rim` and seeded `texture` to paint inside existing shapes. See `help("paint")`.
 
+### Comparing variants across calls
+
+```js
+const r = (await sprite()).cel("hair").region("bounds", 8);
+const choices = r.variants(3);
+choices.forEach((v, i) => {
+  v.shift(i + 1, 0);
+  v.draft("hair-" + i);
+});
+return await r.compare(choices, { composite: true });
+```
+
+The first panel is the source. In a later program use `return (await draft("hair-1")).apply()`. Temporary named drafts include the original pixels for conflict detection. They last 30 minutes on the same daemon and Link. See `help("drafts")`.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.

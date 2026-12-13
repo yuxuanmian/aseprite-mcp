@@ -111,6 +111,9 @@ export interface Space {
   box: R.Rect;
   sprite: number;
   art: () => R.Canvas;
+  pixels: R.Canvas;
+  layer: string;
+  frame: number;
 }
 interface Ref {
   regionId: number;

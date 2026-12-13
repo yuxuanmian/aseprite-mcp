@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added independent Region variants, side-by-side comparisons and expiring named drafts with conflict checks.
+
 - Added pixel paths, stamps, mirroring, contour editing, pivot transforms and masked color and lighting operations.
 
 - Added numbered sprite analysis, probing, Region alignment, coordinate conversion and paged pixel maps.

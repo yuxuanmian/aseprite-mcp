@@ -12,6 +12,8 @@ Aseprite MCP lets an AI agent edit pixel art live in a running Aseprite instance
 
 **Region**: A temporary rectangular copy of one cel, addressed in local coordinates. A program can inspect, reshape and apply its pixel changes to the draft. A Region exists only during that program.
 
+**Named draft**: A temporary, in-memory snapshot of a Region and its mask, available to later programs on the same Link. Restoring one does not change the Sprite until applied.
+
 **Mask**: A local pixel selection that limits edits to a Region. It is independent of Aseprite's selection. A saved mask uses white for selected pixels and transparency for the rest.
 
 **Part**: A named PNG cutout or mask in the Workspace sprites folder, reusable across programs and frames.

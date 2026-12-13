@@ -1,5 +1,7 @@
+import { wholeNumber } from "./check.ts";
 import { deform, shift } from "./deform.ts";
 import type { DeformOptions } from "./deform.ts";
+import type { RegionState } from "./drafts.ts";
 import { adjustContour, contour, mirror, transform } from "./geometry.ts";
 import type { Affine } from "./geometry.ts";
 import {
@@ -48,6 +50,9 @@ type Inspect = (
 ) => Promise<{ path: string; width: number; height: number }>;
 
 interface RegionSource {
+  layer: string;
+  frame: number;
+  save: (name: string, box: R.Rect, snapshot: RegionState) => string;
   spaces: Space[];
   sprite: number;
   read: (frame?: number, layer?: string) => R.Canvas;
@@ -318,14 +323,57 @@ const regionViews = (
   };
 };
 
-export const createRegion = (source: RegionSource, rect: R.Rect) => {
+interface Choice {
+  regionId: number;
+}
+const compareChoices = (
+  source: RegionSource,
+  box: R.Rect,
+  edit: R.Canvas,
+  mask: Uint8Array | null,
+  refs: Choice[],
+  o: Pick<InspectOptions, "composite" | "scale" | "background" | "grid">
+) => {
+  if (!Array.isArray(refs) || !refs.length || refs.length > 12) {
+    throw new Error("compare: use 1..12 Regions.");
+  }
+  const canvases = refs.map((ref) => {
+    const option = source.spaces[ref.regionId];
+    if (
+      !option ||
+      option.sprite !== source.sprite ||
+      option.layer !== source.layer ||
+      option.frame !== source.frame ||
+      option.box.some((v, i) => v !== box[i])
+    ) {
+      throw new Error("compare: use the same layer, frame and rectangle.");
+    }
+    return option.pixels;
+  });
+  const panels = [edit, ...canvases].map((cv) =>
+    o.composite ? source.composite(box, cv) : cv
+  );
+  return source.inspect(panels, o).then((view) => ({
+    ...view,
+    diffs: panels.slice(1).map((cv) => difference(panels[0], cv, mask)),
+  }));
+};
+
+const regionHandle = (
+  source: RegionSource,
+  rect: R.Rect,
+  initial?: RegionState
+) => {
   const canvas = source.read();
   const box = inside(canvas, rect);
   const [x, y, width, height] = box;
   source.reserve(width * height * 9);
-  const base = R.crop(canvas, box);
-  const edit = clone(base);
-  let mask: Uint8Array | null = null;
+  const base = initial ? clone(initial.base) : R.crop(canvas, box);
+  const edit = clone(initial?.edit ?? base);
+  let mask: Uint8Array | null = initial?.mask
+    ? new Uint8Array(initial.mask)
+    : null;
+  const state = () => ({ base, edit, mask });
   const set = (next: Uint8Array) => {
     mask = next;
     let pixels = 0;
@@ -375,6 +423,9 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
       {
         art: () => (mask ? masked(edit, mask) : edit),
         box,
+        frame: source.frame,
+        layer: source.layer,
+        pixels: edit,
         sprite: source.sprite,
       },
       (dx, dy) => move((c) => shift(c, dx, dy))
@@ -382,11 +433,19 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
     apply: () => applyChanges(source, box, base, edit),
     bounds: () => boundsOf(edit, mask),
     clear: (area?: R.Rect) => draw((c) => R.clear(c, area)),
+    compare: (
+      refs: Choice[],
+      o: Pick<
+        InspectOptions,
+        "composite" | "scale" | "background" | "grid"
+      > = {}
+    ) => compareChoices(source, box, edit, mask, refs, o),
     components: (o?: ComponentOptions) => components(edit, o, mask),
     deform: (options: DeformOptions) => move((c) => deform(c, options)),
     deselect: () => {
       mask = null;
     },
+    draft: (name: string) => source.save(name, box, state()),
     extract: (o?: { trim?: boolean }) => extract(false, o?.trim),
     grow: (n = 1) => set(growMask(edit, mask, n, false)),
     height,
@@ -450,10 +509,31 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
           : null,
         mask
       ),
+    state,
     width,
     x,
     y,
   };
 };
 
-export type RegionHandle = ReturnType<typeof createRegion>;
+export type RegionHandle = Omit<ReturnType<typeof regionHandle>, "state"> & {
+  variants: (n: number) => RegionHandle[];
+};
+export const createRegion = (
+  source: RegionSource,
+  box: R.Rect,
+  initial?: RegionState
+): RegionHandle => {
+  const { state, ...methods } = regionHandle(source, box, initial);
+  return {
+    ...methods,
+    variants: (n: number) => {
+      if (wholeNumber("variants", n) > 12) {
+        throw new Error("Use up to 12 variants.");
+      }
+      return Array.from({ length: n }, () =>
+        createRegion(source, box, state())
+      );
+    },
+  };
+};

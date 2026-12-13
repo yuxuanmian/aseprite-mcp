@@ -44,6 +44,7 @@ export interface LinkStatus {
 }
 
 export interface Link {
+  connectionId?: () => number;
   request: <T = unknown>(
     cmd: string,
     args?: object,
@@ -166,6 +167,7 @@ export const createLink = ({
   let boundPort = port;
   let retryTimer: NodeJS.Timeout | undefined;
   let closed = false;
+  let generation = 0;
   let current: WebSocket | null = null;
   let extension: string | null = null;
   let aseprite: string | null = null;
@@ -228,6 +230,7 @@ export const createLink = ({
     }
     clearTimeout(deadline);
     const previous = current;
+    generation += 1;
     current = ws;
     extension = typeof hello.extension === "string" ? hello.extension : null;
     aseprite = typeof hello.version === "string" ? hello.version : null;
@@ -418,6 +421,7 @@ export const createLink = ({
   bind();
   return {
     close,
+    connectionId: () => generation,
     listening,
     request,
     status: () => ({

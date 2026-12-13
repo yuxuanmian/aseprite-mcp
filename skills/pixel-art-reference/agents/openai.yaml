@@ -1,0 +1,4 @@
+interface:
+  display_name: "像素画参考库"
+  short_description: "在本地素材库按需查找参考，核对局部像素、颜色和图层，保留判断依据"
+  default_prompt: "用 $pixel-art-reference 找几张匹配当前动作的参考图，比较局部用色。"

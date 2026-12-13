@@ -1,0 +1,4 @@
+interface:
+  display_name: "像素画动作草稿"
+  short_description: "用原画坐标生成静态姿势预览，按口述微调并沿用关键点精绘"
+  default_prompt: "用 $pixel-art-draft 先画一张 200×200 双手持杖的静态姿势草稿，给我看放大的 PNG。"

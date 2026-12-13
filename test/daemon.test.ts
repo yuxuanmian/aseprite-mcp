@@ -104,11 +104,20 @@ test("/health reports version, pid and the extension status", async () => {
   });
 });
 
-test("tools/list shows exactly one tool, execute, with the program's description", async () => {
+test("local tools/list exposes execute and offline reference", async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   assert.deepEqual(
-    tools.map((t) => ({
+    tools.map((tool) => tool.name),
+    ["execute", "reference"]
+  );
+  const guide = await client.callTool({
+    arguments: { op: "help" },
+    name: "reference",
+  });
+  assert.equal(guide.isError, undefined);
+  assert.deepEqual(
+    tools.slice(0, 1).map((t) => ({
       description: t.description,
       name: t.name,
       required: t.inputSchema.required,
@@ -329,6 +338,25 @@ test("remote bearer mode authenticates remote callers, inlines views, blocks cro
       host: remoteHost,
     });
     assert.equal(wrong.status, 401);
+
+    const remoteTools = await rawRequest(
+      port,
+      "POST",
+      "/mcp",
+      {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${remoteToken}`,
+        "content-type": "application/json",
+        host: remoteHost,
+      },
+      { id: 2, jsonrpc: "2.0", method: "tools/list", params: {} }
+    );
+    assert.deepEqual(
+      JSON.parse(remoteTools.body).result.tools.map(
+        (tool: { name: string }) => tool.name
+      ),
+      ["execute"]
+    );
 
     // Valid bearer token accesses /health and gets inline PNG blocks on /mcp.
     const okHealth = await rawRequest(port, "GET", "/health", {

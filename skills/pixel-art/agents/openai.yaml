@@ -1,0 +1,4 @@
+interface:
+  display_name: "像素画创作"
+  short_description: "按需选择参考和静态姿势草稿，再用 Aseprite 分层精绘和验证"
+  default_prompt: "用 $pixel-art 按原画风格设计新姿势，先给我看构图草稿。"

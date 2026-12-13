@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the loopback-only `reference` tool for offline indexing, numbered previews, pixel crops, annotations and project-specific style observations. Included Pixel Art and Pixel Art Reference skills.
+
 - Regions and Images can sample stroke widths and color bands from reference paths. Region strokes can reuse those sections and add color or band overrides along the path.
 
 - Added composite maps with layer attribution, batched contact checks and translated reference diffs for Sprites and unapplied variants. Cel, Region and Image reads now return paged tiles on palette overflow.

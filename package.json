@@ -26,6 +26,10 @@
   "files": [
     "bin",
     "src",
+    "skills/pixel-art-draft",
+    "skills/pixel-art-reference",
+    "skills/pixel-art",
+    "docs/reference.zh-CN.md",
     "README.md",
     "CHANGELOG.md",
     "DISCLAIMER.md",
@@ -45,6 +49,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "psychoscript": "0.16.0",
+    "sharp": "^0.34.5",
     "ws": "^8.21.0"
   },
   "devDependencies": {

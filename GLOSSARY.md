@@ -41,3 +41,7 @@ Aseprite MCP lets an AI agent edit pixel art live in a running Aseprite instance
 **Workspace**: The host directories and files the daemon owns or admits: allowed folders, sprites folder, views cache, saved palettes, saved libraries, pairing token, and autosave backups. _Avoid_: Storage service, file system, config dirs
 
 **Library**: A named JavaScript helper file saved in the workspace and prepended into programs that declare a top-level `use("name")`. _Avoid_: Module, snippet, plugin
+
+### Offline references
+
+A **reference library** indexes a read-only source directory. A **reference project** selects libraries and keeps its own annotations, review progress, style observations and preview cache. Each **reference ID** identifies one indexed frame, including a single-frame picture. It can be used in later calls without opening a Sprite.

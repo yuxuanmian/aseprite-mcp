@@ -20,6 +20,7 @@ import type { BackupSprite, Workspace } from "./files.ts";
 import { createLink } from "./link.ts";
 import type { Link } from "./link.ts";
 import type { RuntimeOptions } from "./program.ts";
+import { referenceTool } from "./reference/spec.ts";
 import type { Tailnet } from "./tailnet.ts";
 
 export type { RuntimeOptions } from "./program.ts";
@@ -28,7 +29,7 @@ const HOST = "127.0.0.1";
 const MAX_BODY = 16 * 1024 * 1024;
 const MIN_REMOTE_TOKEN = 16;
 const INSTRUCTIONS =
-  "Draw in the user's running Aseprite: send a JavaScript program to execute; help() inside it explains the API.";
+  "Draw in the user's running Aseprite: send a JavaScript program to execute; help() inside it explains the API. On loopback, reference searches offline art libraries without Aseprite.";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LOOPBACK_IPV4 = /^127(?:\.\d{1,3}){3}$/u;
 const BEARER = /^bearer\s+(?<token>\S+)$/iu;
@@ -80,6 +81,7 @@ type Content =
   | { type: "image"; data: string; mimeType: string };
 
 interface ServerSetup {
+  references?: Workspace["references"];
   version: string;
   description: string;
   execute: (
@@ -270,7 +272,7 @@ const toContent = async (
 };
 
 const mcpServer = (
-  { version, description, execute }: ServerSetup,
+  { version, description, execute, references }: ServerSetup,
   inline: boolean
 ): Server => {
   const server = new Server(
@@ -295,11 +297,43 @@ const mcpServer = (
         },
         name: "execute",
       },
+      ...(references ? [referenceTool] : []),
     ],
   }));
   server.setRequestHandler(
     CallToolRequestSchema,
     async ({ params }, { signal }) => {
+      if (params.name === "reference" && references) {
+        try {
+          const { reference } = await import("./reference/service.ts");
+          const { value, images } = await reference(
+            references,
+            params.arguments ?? {},
+            signal
+          );
+          const content: Content[] = [
+            { text: JSON.stringify(value), type: "text" },
+          ];
+          for (const data of images) {
+            content.push({
+              data: data.toString("base64"),
+              mimeType: "image/png",
+              type: "image",
+            });
+          }
+          return { content };
+        } catch (error) {
+          const message = (error as NodeJS.ErrnoException).code
+            ? "Check reference configuration, source access and index availability."
+            : errorMessage(error);
+          return {
+            content: [
+              { text: JSON.stringify({ error: message }), type: "text" },
+            ],
+            isError: true,
+          };
+        }
+      }
       if (params.name !== "execute") {
         throw new McpError(
           ErrorCode.InvalidParams,
@@ -481,7 +515,12 @@ export const startDaemon = async ({
     });
     res.on("close", () => transport.close());
     await mcpServer(
-      { description: program.DESCRIPTION, execute, version },
+      {
+        description: program.DESCRIPTION,
+        execute,
+        references: access === "loopback" ? workspace.references : undefined,
+        version,
+      },
       // Remote callers run on other machines and cannot open local view paths.
       access !== "loopback" || url.searchParams.get("images") === "inline"
     ).connect(transport);

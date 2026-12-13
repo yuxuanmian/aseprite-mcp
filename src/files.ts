@@ -21,8 +21,10 @@ import { env as processEnv } from "node:process";
 import { formatHex, parseHex, RESERVED_KEYS } from "./color.ts";
 import type { Palette } from "./color.ts";
 import type { Link } from "./link.ts";
+import type { ReferenceDefaults } from "./reference/storage.ts";
 
 export interface WorkspaceConfig {
+  references: ReferenceDefaults;
   tokenEnv: string | null;
   tokenFile: string;
   remoteTokenEnv: string | null;
@@ -61,6 +63,7 @@ export interface Backups {
 }
 
 export interface Workspace {
+  readonly references: ReferenceDefaults;
   readonly viewsDir: string;
   readonly libDir: string | null;
   readonly autosaveDir: string | null;
@@ -141,6 +144,12 @@ export const workspaceConfigFromEnv = (
     libDir: env.ASEPRITE_MCP_LIB_DIR ?? path.join(configDir, "lib"),
     palettesFile:
       env.ASEPRITE_MCP_PALETTE_FILE ?? path.join(configDir, "palettes.json"),
+    references: {
+      config:
+        env.ASEPRITE_MCP_REFERENCES ?? path.join(configDir, "references.json"),
+      source: path.join(spritesDir, "references"),
+      storage: path.join(configDir, "references"),
+    },
     remoteTokenEnv: env.ASEPRITE_MCP_REMOTE_TOKEN || null,
     remoteTokenFile:
       env.ASEPRITE_MCP_REMOTE_TOKEN_FILE ??
@@ -570,6 +579,7 @@ export const createWorkspace = (
     loadRemoteToken,
     loadToken,
     pruneViews,
+    references: cfg.references,
     resolvePath,
     savePalette,
     savePart,

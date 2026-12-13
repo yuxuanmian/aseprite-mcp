@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 // End to end through the command MCP clients launch: `aseprite-mcp` (stdio proxy) starts the daemon
 // detached and pipes JSON-RPC to it. The daemon runs the fake runtime (test/fixtures/fake-program.ts).
 import { test } from "node:test";
@@ -8,6 +9,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import { encodePng } from "../src/codecs.ts";
 import {
   BIN,
   isolatedEnv,
@@ -28,7 +30,7 @@ const proxyClient = async (env: Record<string, string>) => {
   return client;
 };
 
-test("the stdio proxy starts a daemon, lists the one tool and inlines views", async (t) => {
+test("the stdio proxy starts a daemon, lists both local tools and inlines views", async (t) => {
   const ctx = await isolatedEnv();
   t.after(() => ctx.cleanup());
   assert.equal(
@@ -37,13 +39,44 @@ test("the stdio proxy starts a daemon, lists the one tool and inlines views", as
     "no daemon before the proxy runs"
   );
 
-  const client = await proxyClient(ctx.env);
+  const config = path.join(ctx.dir, "references.json");
+  const source = path.join(ctx.dir, "art");
+  mkdirSync(source);
+  writeFileSync(
+    config,
+    JSON.stringify({
+      libraries: { leaf: { files: ["leaf.png"], source } },
+    })
+  );
+  writeFileSync(
+    path.join(source, "leaf.png"),
+    encodePng(1, 1, new Uint8Array([44, 170, 99, 255]))
+  );
+  const client = await proxyClient({
+    ...ctx.env,
+    ASEPRITE_MCP_REFERENCES: config,
+  });
+  t.after(() => client.close());
   const { tools } = await client.listTools();
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["execute"]
+    ["execute", "reference"]
   );
 
+  const indexed = await client.callTool({
+    arguments: { op: "scan", scope: "leaf.png" },
+    name: "reference",
+  });
+  assert.ok(!indexed.isError);
+  const page = await client.callTool({
+    arguments: { op: "find", options: { preview: true, rect: [0, 0, 1, 1] } },
+    name: "reference",
+  });
+  const blocks = page.content as { type: string }[];
+  assert.deepEqual(
+    blocks.map((x) => x.type),
+    ["text", "image", "image"]
+  );
   const res = await client.callTool({
     arguments: { code: "view" },
     name: "execute",

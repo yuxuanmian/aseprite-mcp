@@ -1,0 +1,511 @@
+{
+  "size": [200, 200],
+  "background": "#f1efe5",
+  "palette": {
+    "ink": "#233142",
+    "deep": "#214055",
+    "sea": "#23676a",
+    "jade": "#37968a",
+    "light": "#69c4ac",
+    "cream": "#fff4cf",
+    "gold": "#ffbc4b",
+    "orange": "#ed5b35",
+    "red": "#a93439",
+    "skin": "#f2ad73",
+    "peach": "#ffd398",
+    "leather": "#784037",
+    "shadow": "#d6d6c8"
+  },
+  "points": {
+    "tip": [175, 33],
+    "tail": [63, 145],
+    "head": [94, 53],
+    "neck": [89, 72],
+    "chest": [90, 86],
+    "hip": [87, 110],
+    "backKnee": [66, 144],
+    "backAnkle": [48, 170],
+    "frontKnee": [121, 141],
+    "frontAnkle": [129, 171],
+    "farShoulder": [100, 80],
+    "farElbow": [117, 83],
+    "upperGrip": [138, 70],
+    "nearShoulder": [80, 80],
+    "nearElbow": [82, 104],
+    "lowerGrip": [112, 96]
+  },
+  "layers": [
+    {
+      "name": "ground",
+      "draw": [
+        ["oval", "shadow", [94, 181], 65, 4],
+        ["oval", "#b8c2b6", ["backAnkle", -2, 10], 17, 2],
+        ["oval", "#b8c2b6", ["frontAnkle", 8, 10], 16, 2]
+      ]
+    },
+    {
+      "name": "wind",
+      "draw": [
+        [
+          "poly",
+          "red",
+          ["neck", -3, -3],
+          ["neck", -17, -9],
+          ["neck", -32, -7],
+          ["neck", -46, -12],
+          ["neck", -66, -24],
+          ["neck", -78, -24],
+          ["neck", -64, -14],
+          ["neck", -72, -14],
+          ["neck", -50, -1],
+          ["neck", -32, 3],
+          ["neck", -5, 1]
+        ],
+        [
+          "poly",
+          "orange",
+          ["neck", -6, -3],
+          ["neck", -21, -8],
+          ["neck", -34, -6],
+          ["neck", -47, -11],
+          ["neck", -67, -23],
+          ["neck", -75, -23],
+          ["neck", -60, -13],
+          ["neck", -68, -13],
+          ["neck", -47, -4],
+          ["neck", -31, 0]
+        ],
+        [
+          "poly",
+          "gold",
+          ["neck", -46, -10],
+          ["neck", -38, -7],
+          ["neck", -41, -2],
+          ["neck", -45, -3]
+        ],
+        [
+          "poly",
+          "orange",
+          ["neck", -15, -2],
+          ["neck", -27, 1],
+          ["neck", -43, 9],
+          ["neck", -60, 9],
+          ["neck", -53, 14],
+          ["neck", -57, 17],
+          ["neck", -41, 15],
+          ["neck", -24, 5],
+          ["neck", -10, 2]
+        ]
+      ]
+    },
+    {
+      "name": "backLeg",
+      "draw": [
+        ["line", "ink", 18, "hip", "backKnee"],
+        ["line", "deep", 11, "hip", "backKnee"],
+        ["line", "ink", 13, "backKnee", "backAnkle"],
+        ["line", "leather", 14, ["backKnee", -6, 9], "backAnkle"],
+        ["line", "ink", 4, ["backKnee", -12, 5], ["backKnee", 1, 13]],
+        ["line", "gold", 3, ["backKnee", -12, 8], ["backKnee", -1, 15]],
+        [
+          "poly",
+          "ink",
+          ["backAnkle", -4, -7],
+          ["backAnkle", 7, 0],
+          ["backAnkle", 3, 4],
+          ["backAnkle", 11, 8],
+          ["backAnkle", 10, 11],
+          ["backAnkle", -15, 11],
+          ["backAnkle", -14, 6]
+        ],
+        ["line", "red", 2, ["backAnkle", -13, 9], ["backAnkle", 8, 9]]
+      ]
+    },
+    {
+      "name": "frontLeg",
+      "draw": [
+        ["line", "ink", 20, "hip", "frontKnee"],
+        ["line", "deep", 14, "hip", "frontKnee"],
+        ["line", "ink", 14, "frontKnee", "frontAnkle"],
+        ["line", "leather", 14, ["frontKnee", 2, 8], "frontAnkle"],
+        ["line", "ink", 4, ["frontKnee", -5, 9], ["frontKnee", 9, 5]],
+        ["line", "gold", 2, ["frontKnee", -4, 12], ["frontKnee", 9, 8]],
+        [
+          "poly",
+          "ink",
+          ["frontAnkle", -7, -9],
+          ["frontAnkle", 6, -7],
+          ["frontAnkle", 6, 0],
+          ["frontAnkle", 18, 5],
+          ["frontAnkle", 19, 10],
+          ["frontAnkle", -8, 10],
+          ["frontAnkle", -8, 4]
+        ],
+        [
+          "poly",
+          "leather",
+          ["frontAnkle", -3, -8],
+          ["frontAnkle", 5, -8],
+          ["frontAnkle", 5, 2],
+          ["frontAnkle", 13, 5],
+          ["frontAnkle", -2, 5]
+        ],
+        ["line", "red", 2, ["frontAnkle", -7, 8], ["frontAnkle", 17, 8]]
+      ]
+    },
+    {
+      "name": "farArm",
+      "draw": [
+        ["line", "ink", 16, "farShoulder", "farElbow"],
+        ["line", "sea", 11, "farShoulder", "farElbow"],
+        ["line", "ink", 12, "farElbow", "upperGrip"],
+        ["line", "light", 8, "farElbow", "upperGrip"],
+        ["line", "gold", 4, ["farElbow", 5, -8], ["upperGrip", -11, 12]],
+        ["line", "leather", 10, ["upperGrip", -10, 7], "upperGrip"]
+      ]
+    },
+    {
+      "name": "coat",
+      "draw": [
+        [
+          "poly",
+          "ink",
+          ["hip", -7, -15],
+          ["hip", 12, -8],
+          ["hip", 25, 1],
+          ["hip", 46, 27],
+          ["hip", 32, 35],
+          ["hip", 7, 31],
+          ["hip", -10, 38],
+          ["hip", -38, 34],
+          ["hip", -53, 25],
+          ["hip", -32, 13]
+        ],
+        [
+          "poly",
+          "sea",
+          ["hip", -7, -13],
+          ["hip", 12, -6],
+          ["hip", 32, 9],
+          ["hip", 42, 25],
+          ["hip", 32, 31],
+          ["hip", 7, 27],
+          ["hip", -14, 34],
+          ["hip", -39, 29],
+          ["hip", -48, 25],
+          ["hip", -31, 15]
+        ],
+        [
+          "poly",
+          "jade",
+          ["hip", -5, -8],
+          ["hip", 9, -4],
+          ["hip", -2, 15],
+          ["hip", -27, 27],
+          ["hip", -47, 25],
+          ["hip", -23, 9]
+        ],
+        [
+          "poly",
+          "deep",
+          ["hip", -7, 29],
+          ["hip", 9, 0],
+          ["hip", 11, 22],
+          ["hip", 19, 27],
+          ["hip", 7, 26]
+        ],
+        [
+          "line",
+          "gold",
+          2,
+          ["hip", -45, 24],
+          ["hip", -24, 29],
+          ["hip", -9, 28]
+        ],
+        ["line", "light", 2, ["hip", 28, 11], ["hip", 38, 24]],
+        [
+          "poly",
+          "ink",
+          ["neck", -8, 0],
+          ["chest", 12, -16],
+          ["chest", 17, -5],
+          ["chest", 13, 8],
+          ["chest", 10, 21],
+          ["hip", 12, 5],
+          ["hip", -13, 1],
+          ["chest", -17, 2],
+          ["chest", -16, -10]
+        ],
+        [
+          "poly",
+          "jade",
+          ["chest", -8, -12],
+          ["chest", 11, -14],
+          ["chest", 14, -3],
+          ["chest", 7, 17],
+          ["chest", -12, 22],
+          ["chest", -14, 1]
+        ],
+        [
+          "poly",
+          "sea",
+          ["chest", -13, -1],
+          "chest",
+          ["chest", 5, 14],
+          ["chest", -9, 20]
+        ],
+        [
+          "poly",
+          "cream",
+          ["chest", 7, -11],
+          ["chest", 13, -6],
+          ["chest", 8, 13],
+          ["chest", 2, 15],
+          ["chest", 5, 1]
+        ],
+        ["line", "ink", 7, ["chest", -14, 18], ["chest", 11, 20]],
+        ["line", "leather", 4, ["chest", -14, 18], ["chest", 10, 20]],
+        [
+          "poly",
+          "gold",
+          ["chest", 1, 16],
+          ["chest", 6, 20],
+          ["chest", 1, 24],
+          ["chest", -3, 20]
+        ]
+      ]
+    },
+    {
+      "name": "head",
+      "draw": [
+        ["line", "leather", 12, "neck", "head"],
+        ["oval", "ink", ["head", -24, -13], 12, 12],
+        ["oval", "deep", ["head", -25, -16], 9, 8],
+        [
+          "q",
+          "jade",
+          3,
+          ["head", -32, -13],
+          ["head", -34, -23],
+          ["head", -21, -22]
+        ],
+        ["line", "gold", 4, ["head", -17, -21], ["head", -22, -7]],
+        ["oval", "ink", "head", 21, 21],
+        [
+          "poly",
+          "skin",
+          ["head", -5, -6],
+          ["head", 16, -10],
+          ["head", 18, 0],
+          ["head", 23, 4],
+          ["head", 18, 5],
+          ["head", 18, 11],
+          ["head", 12, 17],
+          ["head", 0, 15],
+          ["head", -3, 9]
+        ],
+        [
+          "poly",
+          "peach",
+          ["head", 2, -5],
+          ["head", 15, -6],
+          ["head", 17, 2],
+          ["head", 21, 3],
+          ["head", 17, 4],
+          ["head", 16, 10],
+          ["head", 11, 14],
+          ["head", 4, 13],
+          ["head", 0, 6]
+        ],
+        ["oval", "ink", ["head", 12, 1], 1, 2],
+        ["line", "leather", 1, ["head", 9, -3], ["head", 14, -3]],
+        ["line", "orange", 2, ["head", 7, 6], ["head", 10, 6]],
+        [
+          "poly",
+          "ink",
+          ["head", -19, -10],
+          ["head", -11, -19],
+          ["head", 7, -21],
+          ["head", 13, -18],
+          ["head", 21, -9],
+          ["head", 13, -8],
+          ["head", 17, -5],
+          ["head", 7, -7],
+          ["head", 3, 2],
+          ["head", 0, -2],
+          ["head", -3, 11],
+          ["head", -9, 16],
+          ["head", -8, 8],
+          ["head", -20, 12],
+          ["head", -17, 5],
+          ["head", -24, 6]
+        ],
+        [
+          "poly",
+          "deep",
+          ["head", -20, -3],
+          ["head", -12, -16],
+          ["head", 2, -19],
+          ["head", 10, -17],
+          ["head", 17, -11],
+          ["head", 1, -11],
+          ["head", -10, -5],
+          ["head", -14, 3]
+        ],
+        [
+          "q",
+          "sea",
+          2,
+          ["head", -16, -8],
+          ["head", -11, -18],
+          ["head", 4, -17]
+        ],
+        ["oval", "skin", ["head", -3, 2], 4, 5],
+        ["oval", "gold", ["head", -4, 7], 2, 2],
+        ["line", "gold", 2, ["head", -10, -5], ["head", 1, -11]],
+        [
+          "poly",
+          "orange",
+          ["head", -1, -14],
+          ["head", 5, -11],
+          ["head", -1, -8],
+          ["head", -4, -11]
+        ]
+      ]
+    },
+    {
+      "name": "collar",
+      "draw": [
+        [
+          "poly",
+          "red",
+          ["neck", -14, -7],
+          ["neck", 5, -2],
+          ["neck", 19, -5],
+          ["neck", 17, 5],
+          ["neck", 2, 10],
+          ["neck", -11, 4]
+        ],
+        [
+          "poly",
+          "orange",
+          ["neck", -14, -7],
+          ["neck", 4, -3],
+          ["neck", 19, -5],
+          ["neck", 16, 1],
+          ["neck", -1, 5],
+          ["neck", -13, 0]
+        ],
+        ["line", "gold", 2, ["neck", 1, 2], ["neck", 9, 0]],
+        ["oval", "gold", ["neck", 5, 6], 3, 3],
+        ["oval", "cream", ["neck", 5, 5], 1, 1]
+      ]
+    },
+    {
+      "name": "staff",
+      "draw": [
+        ["line", "ink", 6, "tail", "tip"],
+        ["line", "leather", 4, "tail", "tip"],
+        ["line", "gold", 1, ["tail", -1, -1], ["tip", -1, -1]],
+        ["line", "gold", 5, "tail", ["tail", 4, -4]],
+        ["line", "gold", 6, ["tip", -14, 14], ["tip", -10, 10]],
+        [
+          "poly",
+          "ink",
+          ["tip", -12, 10],
+          ["tip", -15, -4],
+          ["tip", -12, -12],
+          ["tip", -8, 1],
+          ["tip", 0, 8],
+          ["tip", 12, 8],
+          ["tip", 6, 13],
+          ["tip", -7, 13]
+        ],
+        [
+          "poly",
+          "gold",
+          ["tip", -11, 10],
+          ["tip", -14, -4],
+          ["tip", -12, -9],
+          ["tip", -9, 2],
+          ["tip", 0, 9],
+          ["tip", 9, 9],
+          ["tip", 5, 11],
+          ["tip", -7, 12]
+        ],
+        [
+          "poly",
+          "ink",
+          ["tip", -8, 0],
+          ["tip", 6, -16],
+          ["tip", 8, -2],
+          ["tip", 0, 6]
+        ],
+        [
+          "poly",
+          "jade",
+          ["tip", -6, 0],
+          ["tip", 5, -13],
+          ["tip", 6, -2],
+          ["tip", 0, 4]
+        ],
+        [
+          "poly",
+          "light",
+          ["tip", -6, 0],
+          ["tip", 5, -13],
+          ["tip", 1, -2],
+          ["tip", 0, 4]
+        ],
+        ["line", "cream", 2, ["tip", -3, -1], ["tip", 2, -7]],
+        ["line", "gold", 1, ["tip", 13, -14], ["tip", 13, -8]],
+        ["line", "gold", 1, ["tip", 10, -11], ["tip", 16, -11]]
+      ]
+    },
+    {
+      "name": "nearArm",
+      "draw": [
+        ["line", "ink", 17, "nearShoulder", "nearElbow"],
+        ["line", "jade", 13, "nearShoulder", "nearElbow"],
+        ["line", "sea", 5, ["nearShoulder", -3, 8], ["nearElbow", -3, 0]],
+        [
+          "poly",
+          "ink",
+          ["nearShoulder", -11, -1],
+          ["nearShoulder", -2, -7],
+          ["nearShoulder", 8, -1],
+          ["nearShoulder", 11, 11],
+          ["nearShoulder", -10, 14]
+        ],
+        [
+          "poly",
+          "light",
+          ["nearShoulder", -9, 0],
+          ["nearShoulder", -2, -5],
+          ["nearShoulder", 6, 0],
+          ["nearShoulder", 8, 8],
+          ["nearShoulder", -8, 11]
+        ],
+        ["line", "gold", 2, ["nearShoulder", -8, 11], ["nearShoulder", 8, 8]],
+        ["line", "ink", 14, "nearElbow", "lowerGrip"],
+        ["line", "light", 10, "nearElbow", "lowerGrip"],
+        ["line", "jade", 4, ["nearElbow", 0, 3], ["lowerGrip", -12, 6]],
+        ["line", "leather", 10, ["lowerGrip", -12, 4], "lowerGrip"],
+        ["line", "gold", 4, ["lowerGrip", -16, -2], ["lowerGrip", -13, 9]]
+      ]
+    },
+    {
+      "name": "grips",
+      "draw": [
+        ["oval", "ink", "upperGrip", 7, 6],
+        ["oval", "leather", "upperGrip", 5, 4],
+        ["line", "skin", 3, ["upperGrip", -3, -3], ["upperGrip", 1, -4]],
+        ["line", "gold", 1, ["upperGrip", 1, -3], ["upperGrip", 4, 0]],
+        ["oval", "ink", "lowerGrip", 7, 6],
+        ["oval", "leather", "lowerGrip", 5, 4],
+        ["line", "skin", 3, ["lowerGrip", -3, -3], ["lowerGrip", 1, -4]],
+        ["line", "gold", 1, ["lowerGrip", 1, -3], ["lowerGrip", 4, 0]]
+      ]
+    }
+  ]
+}

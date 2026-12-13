@@ -2,7 +2,7 @@
 
 # <img src="assets/icon@4x.png" alt="" width="48" height="48" align="top"> Aseprite MCP
 
-Aseprite MCP lets an AI agent draw pixel art live in [Aseprite](https://www.aseprite.org/). The agent writes one JavaScript program per step ("code mode"). The server exposes one tool, `execute`.
+Aseprite MCP lets an AI agent draw pixel art live in [Aseprite](https://www.aseprite.org/). The agent writes one JavaScript program per step ("code mode"). Use `execute` to draw. Local clients can also search offline art libraries with `reference`.
 
 ## Why it is fast
 
@@ -14,7 +14,7 @@ Measured on an Apple Silicon Mac with Aseprite 1.3.18: a program that draws a 48
 
 ## Install
 
-Requires Aseprite and Node.js 24 or later (it runs the TypeScript sources directly). [Bun](https://bun.sh/) also runs the daemon, about 30% faster. The tests need Node.
+Drawing requires Aseprite and Node.js 24 or later (it runs the TypeScript sources directly). [Bun](https://bun.sh/) also runs the daemon, about 30% faster. The tests need Node.
 
 1. Clone the repository and build the extension.
 
@@ -36,6 +36,30 @@ Requires Aseprite and Node.js 24 or later (it runs the TypeScript sources direct
 5. In Aseprite, choose **File > Aseprite MCP...**, paste the token, and select **Connect**.
 
 To make a new token, run `node bin/aseprite-mcp.ts token --new`, then paste it in the dialog again.
+
+## Agent skills
+
+[Pixel Art](skills/pixel-art/SKILL.md) routes an edit through reference lookup, pose drafting and Aseprite review as needed. [Pixel Art Reference](skills/pixel-art-reference/SKILL.md) supports quick searches and evidence-backed labels. Copy each skill directory you need to `~/.codex/skills/` without replacing existing installations.
+
+[Pixel Art Draft](skills/pixel-art-draft/SKILL.md) creates a static pose preview before a larger edit. Use the draft's native coordinates in Aseprite once the pose is settled. Small edits can go straight to `execute`.
+
+The complete skill lives in `skills/pixel-art-draft/`. To install it in Codex, copy that directory into your skills directory (by default `~/.codex/skills/`). Keep artwork and generated drafts outside the skill. The renderer runs with Node.js alone. Try it from the repository root with a fresh filename in a writable directory.
+
+```sh
+node skills/pixel-art-draft/scripts/render.mjs --example pose.json
+node skills/pixel-art-draft/scripts/render.mjs pose.json --set tip=163,45
+```
+
+## Offline art references
+
+Use Node 24+ and the local MCP `reference` tool with Aseprite closed or open. Start with `{"op":"overview"}`. Put authorized source files in the `references` subdirectory of the sprites folder, or configure read-only libraries in `~/.config/aseprite-mcp/references.json`. For a small folder, try these arguments in separate calls.
+
+```json
+{"op":"scan","library":"default","limit":3}
+{"op":"find","limit":3,"options":{"preview":true}}
+```
+
+Use `{"op":"help"}` for filters and annotations. [Configuration, limits and examples](docs/reference.zh-CN.md) cover project isolation, frame coordinates and the 512 MiB default cache. Only loopback clients have this tool. Remote and tailnet clients keep `execute` alone.
 
 ## Run
 
@@ -195,6 +219,7 @@ Set these environment variables for the daemon.
 | `ASEPRITE_MCP_REMOTE_TOKEN_FILE` | `~/.config/aseprite-mcp/remote-token` |
 | `ASEPRITE_MCP_PALETTE_FILE` | `~/.config/aseprite-mcp/palettes.json` |
 | `ASEPRITE_MCP_LIB_DIR` | `~/.config/aseprite-mcp/lib`, where `lib(name, code)` saves helper code |
+| `ASEPRITE_MCP_REFERENCES` | Trusted reference configuration file, default `$XDG_CONFIG_HOME/aseprite-mcp/references.json` |
 | `ASEPRITE_MCP_SPRITES_DIR` | `~/Pictures/aseprite-mcp`, where `s.save("name")` writes |
 | `ASEPRITE_MCP_FILE_DIRS` | The sprites folder and the temporary directories |
 | `ASEPRITE_MCP_VIEWS_DIR` | The user cache directory |

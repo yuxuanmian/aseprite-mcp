@@ -386,7 +386,7 @@ const fillRect = (
   }
 };
 
-const drawText = (
+export const drawText = (
   out: Uint8Array,
   rowBytes: number,
   x: number,

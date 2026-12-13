@@ -14,7 +14,8 @@ use(name): void  // top-level use("style") loads a saved library
 help(topic?): string  // maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
-  layers(): string[]  // paths, bottom to top; "group/child"
+  analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
+  layers(): string[]  // bottom to top; "group/child"
   frames(): number; selection(): Rect | null
   cel(layer, frame = 0): Cel; cels(layer): Cel[]  // one per frame
   layer(name, o?: { below?, parent?: group | null, group?: true, visible?, opacity? (0-255), blend?, rename?, remove?, recursive? }): void  // unknown name = new layer; see help("layers")
@@ -34,7 +35,7 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect): Region  // select, extract, paste, patch, reshape, deform, inspect, diff, check, repair, apply. See help("region")
+  region(rect | "bounds", padding?): Region  // select, extract, paste, patch, reshape, deform, inspect, diff, check, repair, apply. See help("region")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -66,6 +67,7 @@ c.outline()
 return await s.view({ critique: true })`;
 
 type HelpTopic =
+  | "space"
   | "animation"
   | "conflicts"
   | "critique"
@@ -99,7 +101,6 @@ const TOPICS: Record<HelpTopic, string> = {
 - Linked cels (made in Aseprite with Link Cels) share one image: drawing on one draws on every frame linked to it,
   and clearing all its pixels clears every linked frame, as Aseprite's pencil and eraser do. Programs cannot link cels.
 - The whole animation still commits as one undo step when the program returns.`,
-
   conflicts: `Drawing together with the artist
 - Your program edits a private draft. At commit, every cel you wrote is compared with what Aseprite holds now.
 - If the artist changed a cel you also changed, the two edits are merged: your pixels where only you changed
@@ -116,7 +117,6 @@ const TOPICS: Record<HelpTopic, string> = {
 - "this part" or "here": the artist's selection is s.selection(); pass rect: "selection" to any method.
 - undo/redo refuse to run while you have uncommitted edits; commit first. They act on whole undo steps,
   and each of your programs is one step.`,
-
   critique: `Critique
 - s.view({ critique: true }) shows four panels: colour, grayscale values, silhouette and true size (1x).
   Values: the shapes must read in gray; if not, the shades are too close. Silhouette: the pose must read
@@ -130,7 +130,6 @@ const TOPICS: Record<HelpTopic, string> = {
 - Style: light from the top-left. Avoid pure black outlines on coloured areas; outline() with the default
   selective mode derives a darker, cooler edge from each neighbour. Draw flat shapes first, then shading,
   then highlights, then outline.`,
-
   export: `Export and reference images
 - await s.export("slime", { scale: 4, gif: true }) writes slime.png (the sprite sheet), slime.json and slime.gif
   next to each other; a name such as "slime" or "slime.png" means the sprites folder. Pending edits are committed
@@ -160,7 +159,6 @@ const TOPICS: Record<HelpTopic, string> = {
 - c.copy(ref, { rect: [0, 0, 16, 16], x: 8, y: 8 }) pastes the image, or a rect of it, into a cel ({ image: ref.image }
   also works). The same goes for cels: c.copy(otherCel) or c.copy({ layer: "body", frame: 2 }) copies another cel
   (add sprite: id for another open sprite).`,
-
   files: `Files
 - sprite({ open: "/abs/path.aseprite" }) opens a file; sprite({ new: [32, 32] }) creates a sprite.
   sprite({ id }) or sprite({ name }) picks an open sprite; sprites() lists them.
@@ -171,7 +169,6 @@ const TOPICS: Record<HelpTopic, string> = {
   sprite sheet, its JSON and a GIF (see help("export")).
 - Lost or unsaved work: the daemon keeps automatic backup copies after each commit.
 - Keep sprites small: 16x16 to 64x64 is typical pixel art.`,
-
   layers: `Layers, groups and blend modes
 - s.layers() lists paths bottom to top; a group follows its children: ["body/leg", "body/arm", "body", "bg"].
 - s.layer(name) takes a path: "arm" is a top-level layer, "body/arm" is inside body. It makes the layer when
@@ -195,7 +192,6 @@ const TOPICS: Record<HelpTopic, string> = {
 - { remove: true } removes a layer or an empty group. A group with layers inside needs
   { remove: true, recursive: true }, which removes everything in it; or move the layers out first.
 - blend, groups, moves and frame(i, { insert, remove, moveTo }) need Aseprite extension 0.4.0.`,
-
   lib: `Saved helper code (lib / use)
 - await lib("style", code) saves code as a library (a-z, 0-9, _ and -, at most 40 characters). The code is parsed
   first; a syntax error names the line and nothing is saved. lib("style") returns the source; lib() lists the names.
@@ -208,7 +204,6 @@ const TOPICS: Record<HelpTopic, string> = {
   A library cannot return at the top level. Do not declare a name in the program that a library already declares.
 - Error lines point at the program, or name the library and its line: at paint (<library 'style'>:8:10).
 - Libraries are files in ~/.config/aseprite-mcp/lib (ASEPRITE_MCP_LIB_DIR). Saving again replaces the file.`,
-
   lint: `Lint
 - s.lint() checks every drawable layer and frame for common accidents and returns
   { total, counts, issues }: at most 50 issues, warnings first; total and counts (per check) are before the cap.
@@ -226,7 +221,6 @@ const TOPICS: Record<HelpTopic, string> = {
   durations (info): every frame of an animation has the same duration.
   untagged (info): frames of an animation that are in no tag.
 - Fix, then run lint again; return only the issues you need, not the whole result, when it is long.`,
-
   maps: `Pixel maps (map / read)
 - A palette maps one-character keys to colours; each row string is one line of pixels, left to right.
   c.map({ k: "#1a1c2c", r: "#b13e53", w: "#f4f4f4" }, ["..kk..", ".krrk.", "krwrrk"], { x: 4, y: 2 })
@@ -257,7 +251,6 @@ const TOPICS: Record<HelpTopic, string> = {
   is all A and the last all B (pass ratio or gradient, not both). pattern: "bayer4" (default), "bayer2", "bayer8" (more steps) or "checker" (50/50 only).
   The pattern follows canvas x and y, so two dithered rects side by side tile without a seam. "#00000000" as a
   colour dithers to transparency. Returns pixels changed.`,
-
   masks: `Region masks and reusable parts
 const r = (await sprite()).cel("trim").region([8,6,64,40])
 r.select({wand:[10,20], tolerance:6})
@@ -283,7 +276,6 @@ await part("cuff-mask",r.mask())
 - await part() lists names. await part("cuff") loads an Image. await part("cuff",img) immediately writes
   part-cuff.png in the allowed sprites folder, replacing any prior copy independently of apply/undo.
   Names use 1-60 lowercase letters, digits, underscores or hyphens. For reusable functions see help("lib").`,
-
   palette: `Sprite palette, colour mode and quantize
 - s.palette() returns the sprite's palette as "#rrggbbaa", index 0 first. It is not the same as palette(name),
   which loads and saves named palettes in your workspace.
@@ -310,7 +302,6 @@ await part("cuff-mask",r.mask())
   palette entry is semi-transparent, alpha counts in the match and pixels take the entry's alpha.
 - On a gray sprite, quantize first turns each palette colour into the gray Aseprite would store, and off
   reports those grays.`,
-
   region: `Region: edit a local copy of one cel without sending pixel rows
 const r = (await sprite()).cel("skirt").region([8, 6, 64, 40])
 r.reshape({left: [[0,0],[39,-8]], right: [[0,0],[39,8]]})
@@ -343,7 +334,6 @@ return r.apply()
 - r.apply() stages changed pixels only and returns the count. Conflicting draft edits throw. Apply before
   structural changes. Use s.view() after apply for the composite. Omit apply for a preview-only run.
   Region handles last one program. For a later edit, run the short instructions again on a fresh region.`,
-
   review: `Region review and repairs
 - r.diff() returns {pixels,added,erased,recolored,bounds,outside}. The reference is the original snapshot
   or last apply. Use {frame:0,layer:"body"} for a different cel in the same sprite, or {composite:true,frame:0}
@@ -361,7 +351,24 @@ return r.apply()
   are repairable. A hole needs at least three matching sides. Stray erases isolated pixels, including glints.
   Prefer specific locations, e.g. r.repair({checks:["hole"],at:[[12,6]]}). Composite checks never repair.
   Confirm the result with inspect and stage it with r.apply().`,
-
+  space: `Structure and coordinates
+const s=await sprite(), a=await s.analyze({preview:true,colors:true,components:true})
+const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
+- a.layers (bottom first, no groups) includes id, path, shown (including ancestors), visible pixel bounds,
+  pixels, rounded box center and centroid. Optional top 12 colors and largest 8 components. Options frame,
+  layers:[paths], preview (numbered boxes on visible layers), scale. IDs apply only to that analysis.
+- s.probe([x,y],frame) returns composite color and top-first layers under a point. A rect counts pixels instead.
+  Includes hidden layers flagged shown:false. s.cel(path).region("bounds",padding) fits visible art.
+- r.at("topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight") returns
+  a local pixel on selected artwork bounds. r.center(), rightCenter(), toLocal([x,y]), toGlobal([x,y]).
+  r.overlap(other) counts overlapping visible pixels and returns sprite bounds. r.nearestPoint(other)
+  gives sprite-space from,to,distance or null. r.align(other,side,targetSide=side,[dx,dy]) moves selected
+  art, matching one axis for equal edges. Include room to move. Pass Regions from the same sprite.
+- r.smartRead({focus:"changes",padding:2}) crops changes including erasures. Default focus "art" uses
+  selected bounds. "all" or an explicit rect reads a rectangle. Image.smartRead supports art/all.
+  Each tile in tiles has a local rect, palette and rows. Modify rows then r.putTile(tile) to paint
+  non-dot pixels. For erasures use clear or a transparent key. Repeat with offset:next until next is null.
+  Pages default to 8 tiles, limit 1..12.`,
   view: `View aids (grid, rulers, onion skin)
 - grid: true draws a 1-px line on every pixel boundary and a stronger line every 8 sprite pixels; grid: 16 sets
   that step. Lines darken light pixels and lighten dark ones, so they read on the checkerboard and on a dark
@@ -379,6 +386,7 @@ return r.apply()
 // Most useful first; the agent reads this list in order.
 const TOPIC_ORDER: readonly HelpTopic[] = [
   "maps",
+  "space",
   "region",
   "masks",
   "review",

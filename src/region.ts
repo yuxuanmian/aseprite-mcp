@@ -1,4 +1,3 @@
-// Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
 import { deform, shift } from "./deform.ts";
 import type { DeformOptions } from "./deform.ts";
 import {
@@ -17,6 +16,9 @@ import type { ImageHandle } from "./program.ts";
 import * as R from "./raster.ts";
 import { diagnose, difference } from "./region-check.ts";
 import type { CheckOptions } from "./region-check.ts";
+// Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
+import { spatial, smartRead } from "./spatial.ts";
+import type { Space, Tile } from "./spatial.ts";
 
 interface Reference {
   frame?: number;
@@ -41,6 +43,8 @@ type Inspect = (
 ) => Promise<{ path: string; width: number; height: number }>;
 
 interface RegionSource {
+  spaces: Space[];
+  sprite: number;
   read: (frame?: number, layer?: string) => R.Canvas;
   write: () => R.Canvas;
   inspect: Inspect;
@@ -338,6 +342,15 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
   const move = (op: (cv: R.Canvas) => number) => paint(edit, mask, op, true);
   return {
     ...regionViews(source, box, base, edit, () => mask),
+    ...spatial(
+      source.spaces,
+      {
+        art: () => (mask ? masked(edit, mask) : edit),
+        box,
+        sprite: source.sprite,
+      },
+      (dx, dy) => move((c) => shift(c, dx, dy))
+    ),
     apply: () => applyChanges(source, box, base, edit),
     bounds: () => boundsOf(edit, mask),
     clear: (area?: R.Rect) => draw((c) => R.clear(c, area)),
@@ -362,6 +375,16 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
     ) => draw((c) => paste(c, source.picture(ref), options)),
     pick: (col: number, row: number) =>
       R.keyHex(R.keyAt(edit.data, point(edit, [col, row]) * 4)),
+    putTile: (tile: Tile) => {
+      const [tx, ty, w, h] = inside(edit, tile.rect);
+      if (
+        tile.rows.length !== h ||
+        tile.rows.some((row) => [...row].length > w)
+      ) {
+        throw new Error("Tile rows must fit their rect.");
+      }
+      return draw((c) => drawMap(c, tile.palette, tile.rows, { x: tx, y: ty }));
+    },
     px: (points: R.Point[]) => {
       for (const [col, row] of points) {
         inside(edit, [col, row, 1, 1]);
@@ -377,6 +400,15 @@ export const createRegion = (source: RegionSource, rect: R.Rect) => {
     shiftRows: (points: R.RowOffsets) =>
       move((c) => R.reshape(c, { left: points, right: points, span: "row" })),
     shrink: (n = 1) => set(growMask(edit, mask, n, true)),
+    smartRead: (o: Parameters<typeof smartRead>[1] = {}) =>
+      smartRead(
+        edit,
+        o,
+        o.focus === "changes"
+          ? (difference(base, edit, mask).bounds as R.Rect | null)
+          : null,
+        mask
+      ),
     width,
     x,
     y,

@@ -268,6 +268,10 @@ Rules:
 - `s.slice("button", { bounds: [0, 0, 16, 8], center: [3, 3, 10, 2], pivot: [8, 8] })` creates or changes an Aseprite slice. `center` (the 9-patch center) and `pivot` are relative to `bounds`, and `center` must fit inside it. Other options are `color`, `data`, `rename` and `remove: true`; `null` clears `center`, `pivot`, `color` or `data`. `s.slices()` lists `{ name, bounds, center?, pivot?, color?, data? }`. Slices are sprite-level: one key at frame 0. `s.slices()` keeps Aseprite's order, where a new slice comes first until the file is saved and reopened. Both need extension 0.4.0 or later.
 - `s.tag(name, from, to, { direction })` takes `"forward"`, `"reverse"`, `"pingpong"` or `"pingpong_reverse"`. `"pingpong_reverse"` needs extension 0.4.0 or later.
 
+### Structure and coordinates
+
+Use `const a = await s.analyze({preview:true,colors:true,components:true})` for numbered layer bounds, centroids and pixel counts. Pick a layer by its 1-based ID with `a.region(1, 8)`, or use `s.cel("arm").region("bounds", 8)`. Query a stack with `s.probe([x,y])`. Regions can convert coordinates, find the closest two visible pixels, measure overlap and align edges. `r.smartRead({focus:"changes",padding:2})` splits large or colorful areas into independent palette tiles. Pass an edited tile to `r.putTile(tile)`. See `help("space")`.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.

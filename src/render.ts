@@ -265,6 +265,7 @@ const LUMA_MID = 128;
 
 /** Preview aids drawn on a view: a pixel grid and coordinate rulers. */
 export interface ViewAids {
+  marks?: { id: number; box: [number, number, number, number] }[];
   /** A stronger grid line every `grid` sprite pixels; 0 or undefined draws no grid. */
   grid?: number;
   rulers?: boolean;
@@ -405,6 +406,51 @@ const drawText = (
   }
 };
 
+const drawMarks = (
+  out: Uint8Array,
+  width: number,
+  height: number,
+  scale: number,
+  marks: NonNullable<ViewAids["marks"]>
+) => {
+  const ink: Rgb = [42, 240, 190];
+  const stride = width * 4;
+  const occupied: { x: number; y: number; w: number }[] = [];
+  const h = TEXT_H + 4;
+  for (const { id, box } of marks) {
+    const [x, y, w, b] = box.map((v) => v * scale);
+    fillRect(out, stride, [x, y, w, 1], ink);
+    fillRect(out, stride, [x, y + b - 1, w, 1], ink);
+    fillRect(out, stride, [x, y, 1, b], ink);
+    fillRect(out, stride, [x + w - 1, y, 1, b], ink);
+    const label = String(id);
+    const len = textWidth(label) + 4;
+    if (width < len || height < h) {
+      continue;
+    }
+    const left = Math.min(width - len, x);
+    const top = Math.max(0, Math.min(height - h, y));
+    let py = top;
+    for (let j = 0; j < height + h; j += h) {
+      const trial = (top + j) % (height - h + 1);
+      if (
+        !occupied.some(
+          (p) =>
+            left < p.x + p.w && left + len > p.x && Math.abs(trial - p.y) < h
+        )
+      ) {
+        py = trial;
+        break;
+      }
+    }
+    occupied.push({ w: len, x: left, y: py });
+  }
+  for (const [i, p] of occupied.entries()) {
+    fillRect(out, stride, [p.x, p.y, p.w, h], RULER_BG);
+    drawText(out, stride, p.x + 2, p.y + 2, String(marks[i].id));
+  }
+};
+
 /** The smallest 1-2-5 step whose labels sit at least `needPx` apart at this scale. */
 const labelStep = (scale: number, needPx: number): number => {
   for (let magnitude = 1; ; magnitude *= 10) {
@@ -509,6 +555,7 @@ export const renderView = (
     rulers = false,
     origin = [0, 0],
     stride,
+    marks,
   }: {
     scale?: number;
     checker?: boolean;
@@ -556,6 +603,9 @@ export const renderView = (
   const size = [w, h, scale] as const;
   if (grid > 0 && scale >= GRID_MIN_SCALE) {
     drawGrid(out, rowBytes, left, top, size, grid, origin, stride ?? w);
+  }
+  if (marks && !rulers) {
+    drawMarks(out, outW, outH, scale, marks);
   }
   if (rulers) {
     drawRulers(out, rowBytes, [outW, outH], left, size, origin);
@@ -869,6 +919,7 @@ export const renderSpriteView = (
   return renderView(cv, {
     background,
     grid: o.grid,
+    marks: o.marks,
     origin: o.origin,
     rulers: o.rulers,
     scale: o.scale,

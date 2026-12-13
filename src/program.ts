@@ -7,6 +7,7 @@ import nodePath from "node:path";
 import { Runtime } from "psychoscript";
 import type { Diagnostic } from "psychoscript";
 
+import { analyze, probe } from "./analyze.ts";
 import { messageOf, wholeNumber } from "./check.ts";
 import { decodePng, encodePng } from "./codecs.ts";
 import { ramp } from "./color.ts";
@@ -40,6 +41,8 @@ import type {
   TagDirection,
 } from "./session.ts";
 import type { Slice, SliceOptions } from "./slices.ts";
+import { padded, smartRead } from "./spatial.ts";
+import type { Space } from "./spatial.ts";
 import type { ColorMode } from "./wire.ts";
 
 export { DESCRIPTION } from "./help.ts";
@@ -75,6 +78,9 @@ interface CelRef {
 /** A PNG loaded by image(); `image` indexes the run's loaded pictures. */
 export interface ImageHandle {
   image: number;
+  smartRead: (
+    o?: Parameters<typeof smartRead>[1]
+  ) => ReturnType<typeof smartRead>;
   width: number;
   height: number;
   colors: (max?: number) => string[];
@@ -135,7 +141,7 @@ export interface CelHandle {
   px: (points: R.Point[]) => number;
   bounds: () => R.Rect | null;
   read: (o?: WithRect<R.ReadOptions>) => R.PixelRows;
-  region: (rect: RectArg) => RegionHandle;
+  region: (rect: RectArg | "bounds", padding?: number) => RegionHandle;
   recolor: (
     mapping: Record<string, string>,
     o?: WithRect<R.RectOptions>
@@ -162,6 +168,11 @@ export interface ViewResult {
 }
 
 export interface SpriteHandle {
+  analyze: (o?: Parameters<typeof analyze>[1]) => ReturnType<typeof analyze>;
+  probe: (
+    p: Parameters<typeof probe>[1],
+    frame?: number
+  ) => ReturnType<typeof probe>;
   id: number;
   name: string;
   width: number;
@@ -212,6 +223,7 @@ export interface SpriteHandle {
 }
 
 interface Run {
+  spaces: Space[];
   session: SpriteSession;
   handles: Map<number, SpriteHandle>;
   /** Pictures loaded by image() in this run, indexed by ImageHandle.image. */
@@ -360,6 +372,7 @@ const imageHandle = (run: Run, picture: R.Canvas): ImageHandle => {
     height: picture.height,
     image: run.loaded.length - 1,
     read: (o) => R.read(picture, o),
+    smartRead: (o) => smartRead(picture, o),
     width: picture.width,
   };
 };
@@ -454,15 +467,20 @@ const celHandle = (
       R.recolor(cv(), mapping, { ...o, rect: rectIn(draft, o) }),
     rect: (r, color, o) =>
       draw("rect", (c) => R.rect(c, rectOf(draft, r), color, o)),
-    region: (r) =>
-      createRegion(
+    region: (r, padding = 0) => {
+      const box =
+        r === "bounds" ? draft.bounds(layer, frame) : rectOf(draft, r);
+      if (!box) {
+        throw new Error("No artwork for region bounds.");
+      }
+      return createRegion(
         {
-          composite: (box, pixels, f = frame) => {
-            inside(ro(f), box);
+          composite: (area, pixels, f = frame) => {
+            inside(ro(f), area);
             const patch = pixels
-              ? { layer, pixels, x: box[0], y: box[1] }
+              ? { layer, pixels, x: area[0], y: area[1] }
               : undefined;
-            return R.crop(draft.flatten(f, patch), box);
+            return R.crop(draft.flatten(f, patch), area);
           },
           image: (picture) => imageHandle(run, picture),
           inspect: (frames, o) =>
@@ -486,10 +504,13 @@ const celHandle = (
             }
             run.regionBytesLeft -= bytes;
           },
+          spaces: run.spaces,
+          sprite: draft.id,
           write: cv,
         },
-        rectOf(draft, r)
-      ),
+        padded(draft, inside(ro(), box), padding)
+      );
+    },
     shift: (dx, dy, o) =>
       draw("shift", (c) =>
         R.shift(c, dx, dy, { ...o, rect: rectIn(draft, o) })
@@ -625,6 +646,13 @@ export const createRuntime = ({
       return fresh;
     };
     return {
+      analyze: (o = {}) =>
+        analyze(
+          draft,
+          o,
+          (l, f, box) => celHandle(run, draft, l, f).region(box),
+          (out) => run.saveView(draft.name, out)
+        ),
       cel: (layer, frame = 0) => celHandle(run, draft, layer, frame),
       cels: (layer) => {
         draft.readable(layer, 0);
@@ -660,6 +688,7 @@ export const createRuntime = ({
         ),
       name,
       palette: () => draft.palette(),
+      probe: (p, f) => probe(draft, p, f),
       quantize: (colors, o) =>
         draft.quantize(
           Array.isArray(colors) ? colors : Object.values(colors ?? {}),
@@ -809,6 +838,7 @@ export const createRuntime = ({
         return { height: out.height, path, width: out.width };
       },
       session: store.openSession(),
+      spaces: [],
     };
     const done = <E extends object>(e: E) => ({ ...e, ms: Date.now() - t0 });
     let prepared: Prepared;

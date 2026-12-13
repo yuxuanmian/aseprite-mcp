@@ -536,3 +536,135 @@ test("malformed runs, overflow and bad keys cannot leave a partial row or patch"
   assert.deepEqual(a.value, [7, 0]);
   await rejects(`${setupArt} c.map({a:"#abc"},["a",[1,["a",1e20]]])`, /limit/u);
 });
+
+test("composite reads include origin, owner and full stack with hidden groups, alpha and unapplied variants", async (t) => {
+  const { run } = await setup(t);
+  await run(`${setupArt}
+ c.px([[8,5,"#f00"],[9,5,"#f00"]])
+ s.layer("sleeve");s.cel("sleeve").px([[8,5,"#fff"],[9,5,"#fff8"]])
+ s.layer("invisible",{group:true,visible:false});s.layer("cover",{parent:"invisible"})
+ s.cel("invisible/cover").px([[8,5,"#0f0"]])`);
+  const a = await run(`const s=await sprite()
+ const o={trace:[[8,5],[9,5]],palette:{w:"#fff"},scale:3}
+ const m=await s.readComposite([7,5,4,1],o)
+ const [v]=s.variants(["sleeve"],1,{rect:[8,5,1,1]})
+ v.region("sleeve").clear()
+ const n=await s.readComposite([7,5,4,1],{variant:v,preview:false,palette:{r:"#f00"}})
+ const again=await s.readComposite([7,5,4,1],{preview:false,palette:m.palette})
+ return [m.rect,m.rows[0][1],m.owners,m.layers[1].path,m.trace[0].layers.map(l=>[l.path,l.shown,l.covered]),m.trace[1].layers[1].covered,m.trace[1].color===m.palette[m.rows[0][2]],n.rows[0][1],n.owners,m.rows[0]===again.rows[0]]`);
+  assert.deepEqual(a.commit, []);
+  assert.deepEqual(a.value, [
+    [7, 5, 4, 1],
+    "w",
+    [[0, 2, 2, 0]],
+    "sleeve",
+    [
+      ["invisible/cover", false, false],
+      ["sleeve", true, false],
+      ["Layer 1", true, true],
+    ],
+    false,
+    true,
+    "r",
+    [[0, 1, 2, 0]],
+    true,
+  ]);
+  assert.equal(a.images.length, 1);
+  assert.equal(decodePng(await readFile(a.images[0])).width, 12);
+});
+test("overflow tiles round-trip RGBA and retain sprite origins, pagination and requested keys on reads", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`const s=await sprite({new:[48,30]})
+ const c=s.cel("Layer 1"), rect=[3,5,32,16]
+ const r=c.region(rect)
+ r.px(Array.from({length:512},(_,i)=>[i%32,Math.floor(i/32),"#"+(i+4096).toString(16)+"77"+(i%2?"ff":"80")]))
+ r.apply()
+ const page=r.read({limit:1,palette:{K:"#10007780"}})
+ const next=r.read({limit:1,offset:page.next})
+ const composite=await s.readComposite(rect,{limit:1,preview:false})
+ const img=r.extract()
+ const im=img.read()
+ s.layer("copy")
+ const dst=s.cel("copy").region(rect)
+ const all=r.read()
+ all.tiles.forEach(tile=>dst.putTile(tile))
+ dst.apply()
+ const check=s.alignedDiff(c,{layer:"copy",rect})
+ const cov=composite.tiles[0]
+ const t=page.tiles[0]
+ return [t.spriteRect,t.palette.K,page.next,next.tiles[0].rect,check.pixels,all.next,im.tiles.length,c.read({rect}).tiles[0].rect,cov.rect,cov.owners[0][0],r.read({rect:[1,1,2,2]}).tiles===undefined]`);
+  assert.deepEqual(a.value, [
+    [3, 5, 8, 8],
+    "#10007780",
+    1,
+    [0, 8, 8, 8],
+    0,
+    null,
+    8,
+    [3, 5, 8, 8],
+    [3, 5, 8, 8],
+    1,
+    true,
+  ]);
+});
+test("contacts distinguish separation, diagonal, shared edge, overlap and empty on variants and masks", async (t) => {
+  const { run, rejects } = await setup(t);
+  const a = await run(`${setupArt}
+ c.px([[3,5,"#abc"],[10,10,"#fff"]])
+ for(const [name,x,y] of [["hand",4,6],["staff",3,6],["wrist",3,5],["cuff",6,9]]){
+   s.layer(name);s.cel(name).px([[x,y,"#123"]])
+ }
+ s.layer("empty")
+ const part=c.region([2,4,10,10]);part.select({rect:[0,0,3,3]})
+ const hits=s.contacts(["hand","staff","wrist","cuff","empty"].map(l=>[part,l]))
+ const [v]=s.variants(["hand"],1);v.region("hand").shift(-1,-1)
+ return [hits.map(h=>[h.kind,h.distance,h.overlap]),hits[2].bounds,hits[3].from,hits[3].to,s.contacts([["Layer 1","hand"]],{variant:v})[0].kind]`);
+  assert.deepEqual(a.value, [
+    [
+      ["diagonal", Math.SQRT2, 0],
+      ["edge", 1, 0],
+      ["overlap", 0, 1],
+      ["separate", 5, 0],
+      ["empty", null, 0],
+    ],
+    [3, 5, 1, 1],
+    [3, 5],
+    [6, 9],
+    "overlap",
+  ]);
+  await rejects('const s=await sprite();s.contacts([["Layer 1"]])', /pairs/u);
+});
+test("aligned reference moves six pixels and tracks exact edits across layer, image, frame and cropped variant", async (t) => {
+  const { run, rejects } = await setup(t);
+  const a = await run(`${setupArt}
+ c.map({k:"#abc"},["k.k","...","kkk"],{x:2,y:4})
+ const rect=[2,4,3,3],ref=c.region(rect).extract()
+ s.setFrames(2)
+ const face=s.cel("Layer 1",1)
+ face.shift(6,0)
+ const o={rect,shift:[6,0],frame:1}
+ const unchanged=s.alignedDiff({frame:0},o)
+ const bySprite=s.alignedDiff(s,o)
+ const byImage=s.alignedDiff(ref,{rect:[0,0,3,3],shift:[8,4],frame:1})
+ face.px([[9,6,"#f00"]])
+ const one=s.alignedDiff(c,{...o,layer:"Layer 1"})
+ const [v]=s.variants(["Layer 1"],1,{frame:1})
+ v.region("Layer 1").px([[8,4,"#00f"]])
+ const two=s.alignedDiff(c,{...o,variant:v,limit:1})
+ return [unchanged.pixels,bySprite.pixels,byImage.pixels,one.pixels,one.bounds,one.changes,two.pixels,two.next,two.changes[0].to]`);
+  assert.deepEqual(a.value, [
+    0,
+    0,
+    0,
+    1,
+    [9, 6, 1, 1],
+    [{ after: "#ff0000", before: "#aabbcc", from: [3, 6], to: [9, 6] }],
+    2,
+    1,
+    [8, 4],
+  ]);
+  await rejects(
+    "const s=await sprite();s.alignedDiff({frame:0},{rect:[0,0,1,1],shift:[-1,0]})",
+    /inside/u
+  );
+});

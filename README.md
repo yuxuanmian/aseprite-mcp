@@ -232,7 +232,7 @@ help(topic?): string
 - `lib` saves, reads or lists helper code. See [Saved helper code](#saved-helper-code).
 - `help` has the topics `maps`, `motion`, `drafts`, `paint`, `space`, `region`, `masks`, `review`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
 
-A `Sprite` has `analyze(opts)`, `probe(point, frame)`, `variants(layers, n, opts)`, `compare(variants, opts)`, `anchor(name, point)`, `transformGroup(layers, opts)`, `tween(opts)`, `motionCheck(opts)`, `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
+A `Sprite` has `readComposite(rect, opts)`, `contacts(pairs, opts)`, `alignedDiff(reference, opts)`, `analyze(opts)`, `probe(point, frame)`, `variants(layers, n, opts)`, `compare(variants, opts)`, `anchor(name, point)`, `transformGroup(layers, opts)`, `tween(opts)`, `motionCheck(opts)`, `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
 
 `layer(name, { blend })` sets a layer's blend mode: one of Aseprite's modes in lowercase, such as `"multiply"`, `"screen"`, `"overlay"` or `"color_dodge"` (all 19 are in `help("layers")`). Views and exports draw each mode with Aseprite's own formulas. It needs extension `0.4.0`.
 
@@ -274,6 +274,27 @@ Rules:
 Pass `background` to customize the analysis view. `covered` counts pixels behind fully opaque normal layers. Partial opacity and other blend modes are excluded.
 
 Use `const a = await s.analyze({preview:true,colors:true,components:true})` for numbered layer bounds, centroids and pixel counts. Pick a layer by its 1-based ID with `a.region(1, 8)`, or use `s.cel("arm").region("bounds", 8)`. Query a stack with `s.probe([x,y])`. Regions can convert coordinates, find the closest two visible pixels, measure overlap and align edges. `r.smartRead({focus:"changes",padding:2})` splits large or colorful areas into independent palette tiles. Pass an edited tile to `r.putTile(tile)`. See `help("space")`.
+
+Check a draft without applying it. All three checks also accept a multi-layer `variant`. Set `preview:false` to skip the PNG.
+
+```js
+const s = await sprite();
+const crop = await s.readComposite([12, 8, 16, 12], { trace: [[18, 13]] });
+const joints = s.contacts([
+  ["left hand", "staff"],
+  ["right hand", "staff"],
+  ["wrist", "cuff"],
+]);
+const face = s.alignedDiff(
+  { frame: 0 },
+  { frame: 1, rect: [8, 6, 12, 8], shift: [6, 0] }
+);
+return { crop, joints, face };
+```
+
+`crop.owners` maps each pixel to the top visible layer with ink (0 for empty). The palette describes the composite. Use `crop.trace` to see the underlying colors and hidden layers. Contacts distinguish empty, separate, diagonal, shared edge and overlap using the two layers' own ink or masked Regions. The diff counts changed pixels and lists both sets of coordinates. A reference Image or Region uses local coordinates. Both rectangles must fit.
+
+Cel, Image and Region `read()` preserve ordinary maps. If the 91 default keys run out, use `tiles` in place of empty `rows`. Each tile has its own palette and rect. Region tiles also include the Sprite coordinates in `spriteRect`. A composite over 1536 pixels also uses tiles, each with its own owners. Repeat the read with `offset: result.next` until `next` is null. Restore onto a clear destination with `r.putTile(tile)` since dots skip pixels.
 
 ### Drawing on a Region
 
@@ -389,7 +410,7 @@ return r.apply();
 - `c.region([x, y, w, h])` or `c.region("selection")` copies a rectangle inside the cel. The origin is `r.x, r.y` in the sprite. Edits use local coordinates starting at zero.
 - `reshape` takes increasing `[row, dx]` anchors per edge. Offsets interpolate between anchors and stay constant beyond them. By default all rows use the same left and right bounds of the visible art, so narrow tips keep their proportions. Use `span: "row"` to move each row's own outermost pixels. Isolate the part on its own layer or in a tight rectangle. Nearest-neighbour sampling keeps existing colors but shrinking can remove details.
 - `r.shiftRows([[0, 0], [39, 4]])` shifts each row as a unit. `r.shift(dx, dy)` moves the whole part. The operation fails if the edges cross or visible pixels would leave the Region.
-- Touch up a detail with `r.px`, `r.map`, `r.recolor` or `r.outline`. Only `r.read({ rect, palette })` returns pixel rows. See `help("region")`.
+- Touch up a detail with `r.px`, `r.map`, `r.recolor` or `r.outline`. Use `r.read({ rect, palette })` for pixel rows. See `help("region")`.
 - For a preview, omit `apply()`. The comparison shows the source and edited Region side by side. Run the short program again with `apply()` to stage the changed pixels. Conflicting draft edits raise an error. A Region lasts one program. Apply before changing the sprite structure. To see all layers together, use `s.view()` after applying.
 
 ### Masks, anchor edits and review

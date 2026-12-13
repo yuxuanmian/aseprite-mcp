@@ -1577,13 +1577,31 @@ const visibleLayers = (d: DraftState): Layer[] => {
   return d.structure.layers.filter((l) => !l.group && shown(l.path));
 };
 
-interface LayerPatch {
+export interface LayerPatch {
   layer: string;
   x: number;
   y: number;
   pixels: R.Canvas;
 }
 
+export const patchedBytes = (
+  data: Uint8Array,
+  stride: number,
+  item?: LayerPatch
+) => {
+  if (!item) {
+    return data;
+  }
+  const out = new Uint8Array(data);
+  const { width, height, data: bytes } = item.pixels;
+  for (let y = 0; y < height; y += 1) {
+    out.set(
+      bytes.subarray(y * width * 4, (y + 1) * width * 4),
+      ((item.y + y) * stride + item.x) * 4
+    );
+  }
+  return out;
+};
 /** Compose uncommitted Regions without writing it into a linked cel. */
 const flattenDraft = (
   d: DraftState,
@@ -1599,18 +1617,11 @@ const flattenDraft = (
   );
   return composite(
     visibleLayers(d).map((l) => {
-      let data = readableOf(d, l.path, frame);
-      const item = patches.get(l.path);
-      if (item) {
-        const { width, height, data: bytes } = item.pixels;
-        data = new Uint8Array(data);
-        for (let y = 0; y < height; y += 1) {
-          data.set(
-            bytes.subarray(y * width * 4, (y + 1) * width * 4),
-            ((item.y + y) * d.sprite.width + item.x) * 4
-          );
-        }
-      }
+      const data = patchedBytes(
+        readableOf(d, l.path, frame),
+        d.sprite.width,
+        patches.get(l.path)
+      );
       return { blend: l.blend, data, opacity: l.opacity };
     }),
     d.sprite.width,

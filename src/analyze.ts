@@ -17,7 +17,7 @@ interface Analysis {
   components?: boolean;
   layers?: string[] | boolean;
 }
-const layersOf = (d: SpriteDraft) => {
+export const layersOf = (d: SpriteDraft) => {
   const layers = d.layerInfo();
   const hidden = layers.filter((l) => !l.visible && l.group);
   return layers

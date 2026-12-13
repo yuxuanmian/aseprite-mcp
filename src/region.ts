@@ -31,8 +31,8 @@ import * as R from "./raster.ts";
 import { diagnose, difference } from "./region-check.ts";
 import type { CheckOptions } from "./region-check.ts";
 // Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
-import { spatial, smartRead } from "./spatial.ts";
-import type { Space, Tile } from "./spatial.ts";
+import { spatial, smartRead, readPixels, globalRect } from "./spatial.ts";
+import type { Space, Tile, AutoRead } from "./spatial.ts";
 import { stroke } from "./stroke.ts";
 
 interface Reference {
@@ -40,7 +40,7 @@ interface Reference {
   layer?: string;
   composite?: boolean;
 }
-export interface InspectOptions extends Reference, R.ReadOptions {
+export interface InspectOptions extends Reference, AutoRead {
   compare?: boolean;
   diff?: boolean;
   issues?: boolean | CheckOptions;
@@ -220,41 +220,36 @@ const regionViews = (
       : R.crop(source.read(o.frame, o.layer), box);
   };
   let last: R.Palette = {};
-  const read = (o: R.ReadOptions = {}) => {
-    let result: R.PixelRows;
-    try {
-      result = R.read(edit, { ...o, palette: o.palette ?? last });
-    } catch (error) {
-      if (
-        !(error instanceof R.PaletteOverflowError) ||
-        o.palette !== undefined
-      ) {
-        throw error;
+  const origin: XY = [box[0], box[1]];
+  const read = (o: AutoRead = {}) => {
+    if (o.palette === undefined) {
+      try {
+        const result = R.read(edit, { ...o, palette: last });
+        last = { ...last, ...result.palette };
+        return result;
+      } catch (error) {
+        if (!(error instanceof R.PaletteOverflowError)) {
+          throw error;
+        }
       }
-      // Palette hints from earlier crops must not crowd out a different detail.
-      result = R.read(edit, o);
-      last = {};
     }
-    last = { ...(o.palette ?? last), ...result.palette };
+    const result = readPixels(edit, o, origin, last);
+    if (!result.tiles) {
+      last = { ...o.palette, ...result.palette };
+    }
     return result;
   };
-  const inspectRows = (o: InspectOptions, rect?: R.Rect) => {
+  const inspectRows = (cv: R.Canvas, o: InspectOptions, rect?: R.Rect) => {
     if (!o.rows) {
       return;
     }
-    if (o.composite) {
-      throw new Error(
-        "inspect: read rows from the individual layer, not a composite."
-      );
-    }
-    try {
-      return read({ palette: o.palette, rect });
-    } catch (error) {
-      if (error instanceof R.PaletteOverflowError) {
-        return { rowError: error.message };
-      }
-      throw error;
-    }
+    const options = {
+      limit: o.limit,
+      offset: o.offset,
+      palette: o.palette,
+      rect,
+    };
+    return o.composite ? readPixels(cv, options, origin) : read(options);
   };
   const inspect = async (o: InspectOptions = {}) => {
     const mask = getMask();
@@ -287,7 +282,7 @@ const regionViews = (
       frames.push(marked);
     }
     const crop = o.rect === undefined ? undefined : inside(edit, o.rect);
-    const rows = inspectRows(o, crop);
+    const rows = inspectRows(cv, o, crop);
     const view = await source.inspect(
       crop ? frames.map((f) => R.crop(f, crop)) : frames,
       o
@@ -521,15 +516,23 @@ const regionHandle = (
         })
       ),
     shrink: (n = 1) => set(growMask(edit, mask, n, true)),
-    smartRead: (o: Parameters<typeof smartRead>[1] = {}) =>
-      smartRead(
+    smartRead: (o: Parameters<typeof smartRead>[1] = {}) => {
+      const page = smartRead(
         edit,
         o,
         o.focus === "changes"
           ? (difference(base, edit, mask).bounds as R.Rect | null)
           : null,
         mask
-      ),
+      );
+      return {
+        ...page,
+        tiles: page.tiles.map((tile) => ({
+          ...tile,
+          spriteRect: globalRect(tile.rect, [x, y]),
+        })),
+      };
+    },
     state,
     width,
     x,

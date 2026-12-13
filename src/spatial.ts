@@ -1,4 +1,5 @@
 import { wholeNumber } from "./check.ts";
+import { normHex } from "./color.ts";
 import { boundsOf, inside } from "./mask.ts";
 import type { XY } from "./mask.ts";
 import * as R from "./raster.ts";
@@ -18,12 +19,13 @@ export const padded = (
     Math.min(cv.height, y + h + n) - t,
   ];
 };
-interface SmartOptions {
-  focus?: "art" | "changes" | "all";
-  padding?: number;
-  rect?: R.Rect;
+export interface AutoRead extends R.ReadOptions {
   offset?: number;
   limit?: number;
+}
+interface SmartOptions extends AutoRead {
+  focus?: "art" | "changes" | "all";
+  padding?: number;
 }
 export interface Tile extends R.PixelRows {
   rect: R.Rect;
@@ -66,6 +68,17 @@ const focusRect = (
   }
   return box ? padded(cv, box, o.padding) : null;
 };
+// A preferred key should survive a split, even if unused keys exhaust the alphabet.
+const tileRows = (cv: R.Canvas, rect: R.Rect, palette?: R.Palette) => {
+  if (!palette) {
+    return R.read(cv, { rect });
+  }
+  const used = new Set(R.colors(R.crop(cv, rect), 1536).map(normHex));
+  const local = Object.fromEntries(
+    Object.entries(palette).filter(([, color]) => used.has(normHex(color)))
+  );
+  return R.read(cv, { palette: local, rect });
+};
 // A tile has its own alphabet. Stop at page boundaries even for a high-entropy image.
 export const smartRead = (
   cv: R.Canvas,
@@ -86,7 +99,7 @@ export const smartRead = (
     const tile = queue.pop() as R.Rect;
     if (tile[2] * tile[3] <= 1536) {
       try {
-        const rows = R.read(cv, { rect: tile });
+        const rows = tileRows(cv, tile, o.palette);
         if (seen >= offset) {
           tiles.push({ rect: tile, ...rows });
         }
@@ -107,6 +120,54 @@ export const smartRead = (
   return { next: queue.length ? seen : null, rect, tiles };
 };
 
+export const globalRect = ([x, y, w, h]: R.Rect, [u, v]: XY): R.Rect => [
+  x + u,
+  y + v,
+  w,
+  h,
+];
+export type TileRead = R.PixelRows & {
+  rowError?: string;
+  tiles?: (Tile & { spriteRect?: R.Rect })[];
+  rect?: R.Rect;
+  next?: number | null;
+};
+export const readPixels = (
+  cv: R.Canvas,
+  o: AutoRead = {},
+  origin?: XY,
+  hints?: R.Palette
+): TileRead => {
+  try {
+    return R.read(cv, o);
+  } catch (error) {
+    if (!(error instanceof R.PaletteOverflowError)) {
+      throw error;
+    }
+  }
+  const [x, y, right, bottom] = R.clip(cv, o.rect);
+  const rect: R.Rect = [x, y, right - x, bottom - y];
+  const { tiles, next } = smartRead(cv, {
+    limit: o.limit,
+    offset: o.offset,
+    palette: o.palette ?? hints,
+    rect,
+  });
+  return {
+    next,
+    palette: {},
+    rect,
+    rowError:
+      "Too many colors for a single map. Use tiles or smartRead with offset:next.",
+    rows: [],
+    tiles: origin
+      ? tiles.map((tile) => ({
+          ...tile,
+          spriteRect: globalRect(tile.rect, origin),
+        }))
+      : tiles,
+  };
+};
 export interface Space {
   box: R.Rect;
   sprite: number;
@@ -155,7 +216,7 @@ const locate = (space: Space, side: Side) => {
   }
   return translate(anchorAt(box, side), space.box[0], space.box[1]);
 };
-const overlap = (a: Space, b: Space) => {
+export const overlap = (a: Space, b: Space) => {
   const [x, y, w, h] = a.box;
   const [u, v, j, k] = b.box;
   const one = a.art();
@@ -216,7 +277,7 @@ const closestX = (xs: number[], x: number) => {
   }
   return l > 0 && x - xs[l - 1] <= xs[l] - x ? xs[l - 1] : xs[l];
 };
-const nearest = (a: Space, b: Space) => {
+export const nearest = (a: Space, b: Space) => {
   const target = runs(b);
   let distance = Number.POSITIVE_INFINITY;
   let best: { from: XY; to: XY; distance: number } | null = null;

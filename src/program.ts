@@ -15,6 +15,7 @@ import { regionCache } from "./drafts.ts";
 import type { RegionCache, RegionState } from "./drafts.ts";
 import type { Workspace } from "./files.ts";
 import { help } from "./help.ts";
+import { inspection } from "./inspect.ts";
 import { listLibs, mapError, prepare, readLib, saveLib } from "./library.ts";
 import type { MappedError, Prepared } from "./library.ts";
 import type { Link } from "./link.ts";
@@ -44,8 +45,8 @@ import type {
   TagDirection,
 } from "./session.ts";
 import type { Slice, SliceOptions } from "./slices.ts";
-import { padded, smartRead } from "./spatial.ts";
-import type { Space } from "./spatial.ts";
+import type { AutoRead, TileRead, Space } from "./spatial.ts";
+import { padded, readPixels, smartRead } from "./spatial.ts";
 import { variantsFor } from "./variants.ts";
 import type { Variant } from "./variants.ts";
 import type { ColorMode } from "./wire.ts";
@@ -91,7 +92,7 @@ export interface ImageHandle {
   colors: (max?: number) => string[];
   components: (options?: ComponentOptions) => ReturnType<typeof components>;
   downscale: (factor: number) => ImageHandle;
-  read: (o?: R.ReadOptions) => R.PixelRows;
+  read: (o?: AutoRead) => TileRead;
 }
 
 export interface ExportOptions {
@@ -145,7 +146,7 @@ export interface CelHandle {
   ) => number;
   px: (points: R.Point[]) => number;
   bounds: () => R.Rect | null;
-  read: (o?: WithRect<R.ReadOptions>) => R.PixelRows;
+  read: (o?: WithRect<AutoRead>) => TileRead;
   region: (rect: RectArg | "bounds", padding?: number) => RegionHandle;
   recolor: (
     mapping: Record<string, string>,
@@ -173,7 +174,11 @@ export interface ViewResult {
 }
 
 type LayerVariants = ReturnType<typeof variantsFor>["methods"];
-export interface SpriteHandle extends ReturnType<typeof motion>, LayerVariants {
+export interface SpriteHandle
+  extends
+    ReturnType<typeof motion>,
+    LayerVariants,
+    ReturnType<typeof inspection> {
   analyze: (o?: Parameters<typeof analyze>[1]) => ReturnType<typeof analyze>;
   probe: (
     p: Parameters<typeof probe>[1],
@@ -373,7 +378,7 @@ const imageHandle = (run: Run, picture: R.Canvas): ImageHandle => {
     downscale: (factor) => imageHandle(run, R.downscale(picture, factor)),
     height: picture.height,
     image: run.loaded.length - 1,
-    read: (o) => R.read(picture, o),
+    read: (o) => readPixels(picture, o),
     smartRead: (o) => smartRead(picture, o),
     width: picture.width,
   };
@@ -566,7 +571,7 @@ const celHandle = (
       );
     },
     px: (points) => draw("px", (c) => R.px(c, points)),
-    read: (o) => R.read(ro(), { ...o, rect: rectIn(draft, o) }),
+    read: (o) => readPixels(ro(), { ...o, rect: rectIn(draft, o) }),
     recolor: (mapping, o) =>
       R.recolor(cv(), mapping, { ...o, rect: rectIn(draft, o) }),
     rect: (r, color, o) =>
@@ -722,6 +727,13 @@ export const createRuntime = ({
     return {
       ...motion(draft, lim.draftBytes),
       ...choicesFor(run, draft).methods,
+      ...inspection(draft, {
+        get: (spriteId) => run.session.get(spriteId),
+        loaded: run.loaded,
+        save: (render) => run.saveView(draft.name, render),
+        spaces: run.spaces,
+        variants: run.variants,
+      }),
       analyze: (o = {}) =>
         analyze(
           draft,

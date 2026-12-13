@@ -9,7 +9,7 @@ image(path): Promise<Image>  // PNG: read, smartRead, colors, components
 draft(name?, {remove?}?): Promise<Region|Variant|string[]|boolean> // help("drafts")
 part(name?, image?): Promise<Image|string|string[]>  // cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
-palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
+palette(name, colors?): Promise<Record<string, string>>  // load or save
 lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
 use(name): void  // top-level only
 help(topic?): string  // paint, space, drafts, motion, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
@@ -17,7 +17,8 @@ help(topic?): string  // paint, space, drafts, motion, maps, region, masks, revi
 Sprite { id, name, width, height, colorMode
   anchor(name, point?); transformGroup(layers,o); tween(o); motionCheck(o?) // help("motion")
   variants(layers,n,o?); compare(variants,o?) // help("drafts")
-  analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
+  analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?)
+  readComposite(rect,o?); contacts(pairs,o?); alignedDiff(ref,o) // help("space")
   layers(): string[]  // bottom to top; "group/child"
   frames(): number; selection(): Rect | null // region("selection") uses exact mask
   cel(layer, frame = 0): Cel; cels(layer): Cel[]  // one per frame
@@ -35,7 +36,7 @@ Sprite { id, name, width, height, colorMode
   commit(label?): Promise<{ label, cels, pixels, merged, lost }>  // checkpoint now
   undo(n = 1): Promise<void>; redo(n = 1): Promise<void>
   changes(): Promise<{ layer, frame, rect, palette, rows, rowError? }[]>  // artist edits
-  save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
+  save(nameOrPath?): Promise<string>  // help("files")
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
   region(rect | "bounds", padding?): Region  // smartRead, patch, select, path, stroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
@@ -265,6 +266,8 @@ return await r.compare(choices,{composite:true,scale:3})
 - Repeated parts: keep their rows in a const and map them at several x/y offsets (or flip them).
 - read({ rect, palette }) returns the same format. Pass your palette so known colours keep their keys;
   new colours get fresh keys. Edit the rows in JS and map them back: read -> change -> map is lossless.
+- When a Cel, Image or Region read runs out of keys (91 by default), use the returned tiles instead
+  of the empty rows. Each tile has its own rect, palette and rows. See help("space") for pagination.
 - Big generated art: compute the rows in the program instead of writing them out by hand.
 - Palette: pick 4-16 colours first: a dark outline, 2-3 shades per material, 1 highlight.
   ramp("#b13e53", "rstu") gives hue-shifted shades, dark to light (cool shadows, warm lights).
@@ -416,7 +419,8 @@ return r.apply()
   compare:true places the original on the left and edit on the right. Add diff:true or issues:true for
   review panels and counts. See help("review") for comparing frames, check(), repair() and diff().
 - r.pick(x,y) returns a hex colour. await r.inspect({rect:[2,3,8,4],rows:true}) includes a small read()
-  with the picture. Too many colours yields rowError and the image. r.patch({3:"a.b",6:"aa"},{x:2})
+  with the picture. Set composite:true to read the composite. Overflow returns tiles and rowError.
+  r.patch({3:"a.b",6:"aa"},{x:2})
   uses local row numbers and the last read palette. For per-row offsets and runs, use
   r.patch({3:[4,"a.b"],6:[2,["a",8]]}) as in help("maps"). Supply {palette:{e:"#00000000"}} to add an eraser.
 - r.apply() stages changed pixels only and returns the count. Conflicting draft edits throw. Apply before
@@ -449,6 +453,20 @@ const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
   covered counts pixels behind fully opaque normal layers, even if those layers are filtered out of the list.
 - s.probe([x,y],frame) returns composite color and top-first layers under a point. A rect counts pixels instead.
   Includes hidden layers flagged shown:false. s.cel(path).region("bounds",padding) fits visible art.
+- const m=await s.readComposite([10,12,8,6],{trace:[[12,13]],scale:6})
+  Returns view, sprite rect, palette, rows (trailing dots omitted), layers and numeric owners per pixel.
+  0 is empty. Other IDs index layers by id, topmost shown ink even when translucent. Colors are blended.
+  trace takes up to 64 sprite points for raw top-first hits, including hidden and covered ink.
+  Options palette, background, rulers, preview:false. Over 1536 pixels or too many colors puts rows,
+  palette and owners on each tile. Use offset/limit below. The view always spans the requested rect.
+- s.contacts([["hand","staff"],["sleeve",arm]]) reports kind (empty, separate, diagonal, edge, overlap),
+  sprite points from/to, Euclidean center distance, overlap count and bounds. Use full paths for
+  unmasked layer pixels or pass Regions for their selected draft ink. At most 64 pairs per call.
+- s.alignedDiff({frame:0},{frame:1,rect:[8,6,12,8],shift:[6,0]}) compares a reference rect to its
+  translated target. Both must fit. Use an Image, Region (local pixels), Cel, Sprite (frame 0) or
+  {sprite:id,frame,layer,variant}. Omit layer on either side for a composite. Returns pixels, target,
+  bounds and changes with from,to,before,after. Page with offset:next and limit (default 64, max 512).
+  All three methods accept {frame,variant} for an unapplied multi-layer variant and make no edits.
 - r.at("topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight") returns
   a local pixel on selected artwork bounds. r.center(), rightCenter(), toLocal([x,y]), toGlobal([x,y]).
   r.overlap(other) counts overlapping visible pixels and returns sprite bounds. r.nearestPoint(other)
@@ -456,7 +474,7 @@ const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
   art, matching one axis for equal edges. Include room to move. Pass Regions from the same sprite.
 - r.smartRead({focus:"changes",padding:2}) crops changes including erasures. Default focus "art" uses
   selected bounds. "all" or an explicit rect reads a rectangle. Image.smartRead supports art/all.
-  Each tile in tiles has a local rect, palette and rows. Modify rows then r.putTile(tile) to paint
+  Each Region tile has local rect, spriteRect, palette and rows. Modify rows then r.putTile(tile) to paint
   non-dot pixels. For erasures use clear or a transparent key. Repeat with offset:next until next is null.
   Pages default to 8 tiles, limit 1..12.`,
   view: `View aids (grid, rulers, onion skin)

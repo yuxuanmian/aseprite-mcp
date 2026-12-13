@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added composite maps with layer attribution, batched contact checks and translated reference diffs for Sprites and unapplied variants. Cel, Region and Image reads now return paged tiles on palette overflow.
+
 - Added per-row offsets and repeated keys to Cel and Region maps and sparse Region patches. Horizontal flips now respect Unicode pixel keys.
 
 - Added multi-layer variants, composite comparisons and named drafts with all-layer conflict checks. Regions can smooth one contour with bounded displacement.

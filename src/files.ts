@@ -81,6 +81,7 @@ export interface Workspace {
   loadPalette: (name: string) => Promise<Palette>;
   savePalette: (name: string, colors: Palette) => Promise<void>;
   listParts: () => Promise<string[]>;
+  loadSketch: (file: string) => Promise<unknown>;
   loadPart: (name: string) => Promise<Buffer>;
   savePart: (name: string, png: Buffer) => Promise<void>;
   createBackups: (opts: {
@@ -577,6 +578,22 @@ export const createWorkspace = (
     loadPalette,
     loadPart: async (name) => readFile(await partPath(name)),
     loadRemoteToken,
+    loadSketch: async (file) => {
+      const abs = await resolvePath(file, ".json");
+      if (path.extname(abs).toLowerCase() !== ".json") {
+        throw new Error("sketch: expected a .json file.");
+      }
+      const info = await stat(abs);
+      if (!info.isFile() || info.size > 1024 * 1024) {
+        throw new Error("sketch: use a regular JSON file up to 1 MiB.");
+      }
+      const data = await readFile(abs, "utf-8");
+      try {
+        return JSON.parse(data.replace(/^\uFEFF/u, ""));
+      } catch {
+        throw new Error("sketch: invalid JSON.");
+      }
+    },
     loadToken,
     pruneViews,
     references: cfg.references,

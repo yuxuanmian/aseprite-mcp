@@ -45,3 +45,7 @@ Aseprite MCP lets an AI agent edit pixel art live in a running Aseprite instance
 ### Offline references
 
 A **reference library** indexes a read-only source directory. A **reference project** selects libraries and keeps its own annotations, review progress, style observations and preview cache. Each **reference ID** identifies one indexed frame, including a single-frame picture. It can be used in later calls without opening a Sprite.
+
+### Offline sketches
+
+A **Sketch** is a pixel-art-draft JSON drawing loaded with `sketch()`. Its named points and shapes use native canvas coordinates. Only selected art layers enter a Sprite Session. A Sketch is independent of the in-memory Region or Variant saved by `draft()`.

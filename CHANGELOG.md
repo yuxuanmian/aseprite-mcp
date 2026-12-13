@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added compact Pixel Art Draft layers, chained joints, tapered strokes, rotated ellipses and curved fills. `sketch()` in `execute` reuses the same points, geometry and selected transparent layers in one undoable edit.
+
 - Added the loopback-only `reference` tool for offline indexing, numbered previews, pixel crops, annotations and project-specific style observations. Included Pixel Art and Pixel Art Reference skills.
 
 - Regions and Images can sample stroke widths and color bands from reference paths. Region strokes can reuse those sections and add color or band overrides along the path.

@@ -6,6 +6,7 @@ Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>  // no args = the active sprite
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
 image(path): Promise<Image>  // PNG: read, smartRead, sampleStroke, colors, components
+sketch(jsonOrPath): Promise<Sketch> // help("sketch")
 draft(name?, {remove?}?): Promise<Region|Variant|string[]|boolean> // help("drafts")
 part(name?, image?): Promise<Image|string|string[]>  // cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
@@ -68,6 +69,7 @@ await r.inspect({compare:true})
 return r.apply()`;
 
 type HelpTopic =
+  | "sketch"
   | "space"
   | "paint"
   | "drafts"
@@ -455,6 +457,19 @@ return r.apply()
   are repairable. A hole needs at least three matching sides. Stray erases isolated pixels, including glints.
   Prefer specific locations, e.g. r.repair({checks:["hole"],at:[[12,6]]}). Composite checks never repair.
   Confirm the result with inspect and stage it with r.apply().`,
+  sketch: `Sketch: carry a pixel-art-draft into a Sprite
+const p=await sketch("pose.json") // or inline {size:[64,64],draw:[["line","#345",[5,2],[3,4],[18,24]]]}
+const s=await sprite({new:p.size}) // or open a same-size existing Sprite
+p.apply(s.id,{layers:["coat","arm"]}) // choose names from p.layers, in any order
+const {path,widths}=p.paths.arm[0] // first line or q, in canvas coordinates
+const r=s.cel("arm").region([0,0,...p.size])
+r.stroke(path,{widths,color:"#b54"})
+r.apply()
+await s.view({scale:3})
+- Read a .json up to 1 MiB in allowed folders. No edits until apply. No background, reference file or guide:true layer is loaded into the Sprite. Use an explicit allowlist for older helper layers.
+- p.points resolves named joints, p.palette contains hex colors. p.paths[layer] follows draw order. Lines and curves have path commands and widths, fills have a closed path, ovals have center, rx, ry and angle. Region stroke requires in-bounds controls and widths up to 64. Its brush can differ from sketch pixels.
+- apply requires layers and adds new top-level layers in source order. Optional frame (default 0), prefix and below (existing top-level name). Existing names fail. Normal program undo and color-mode rules apply. Use RGB for exact colors.
+- p.image(name) returns an isolated transparent Image for cel.copy or part. Reopen the JSON in a later call to reuse geometry. s.anchor(name,p.points[name]) persists a chosen joint as a slice.`,
   space: `Structure and coordinates
 const s=await sprite(), a=await s.analyze({preview:true,colors:true,components:true})
 const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
@@ -508,6 +523,7 @@ const TOPIC_ORDER: readonly HelpTopic[] = [
   "motion",
   "drafts",
   "paint",
+  "sketch",
   "space",
   "region",
   "masks",

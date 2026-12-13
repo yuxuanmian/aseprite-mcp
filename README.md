@@ -41,13 +41,33 @@ To make a new token, run `node bin/aseprite-mcp.ts token --new`, then paste it i
 
 [Pixel Art](skills/pixel-art/SKILL.md) routes an edit through reference lookup, pose drafting and Aseprite review as needed. [Pixel Art Reference](skills/pixel-art-reference/SKILL.md) supports quick searches and evidence-backed labels. Copy each skill directory you need to `~/.codex/skills/` without replacing existing installations.
 
-[Pixel Art Draft](skills/pixel-art-draft/SKILL.md) creates a static pose preview before a larger edit. Use the draft's native coordinates in Aseprite once the pose is settled. Small edits can go straight to `execute`.
+[Pixel Art Draft](skills/pixel-art-draft/SKILL.md) renders static PNGs offline. Start with a few strokes, continue a partial drawing or edit a Sprite directly. Use the same [JSON](skills/pixel-art-draft/references/format.md) in `execute` to keep selected layers, joints and paths.
 
 The complete skill lives in `skills/pixel-art-draft/`. To install it in Codex, copy that directory into your skills directory (by default `~/.codex/skills/`). Keep artwork and generated drafts outside the skill. The renderer runs with Node.js alone. Try it from the repository root with a fresh filename in a writable directory.
 
 ```sh
 node skills/pixel-art-draft/scripts/render.mjs --example pose.json
 node skills/pixel-art-draft/scripts/render.mjs pose.json --set tip=163,45
+```
+
+For example, copy [seat.json](skills/pixel-art-draft/assets/seat.json) to a fresh path in your sprites folder. Use this program in `execute` to keep selected art and refine the sleeve. You can also use a same-size working copy by ID. Incoming names must be new. The edits commit together with normal undo and conflict handling.
+
+```js
+const p = await sketch("seat.json");
+const s = await sprite({ new: p.size });
+p.apply(s.id, { layers: ["seat", "far", "leg", "coat", "face", "arm"] });
+const a = p.paths.arm[1];
+const r = s.cel("arm").region([0, 0, ...p.size]);
+r.stroke(a.path, {
+  widths: [10, 8],
+  bands: [
+    ["#127385", 2],
+    [a.color, 5],
+    ["#61c5bc", 2],
+  ],
+});
+r.apply();
+await s.view({ scale: 3 });
 ```
 
 ## Offline art references
@@ -240,6 +260,7 @@ Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
 image(path): Promise<Image>
+sketch(jsonOrPath): Promise<Sketch>
 part(name?, image?): Promise<Image | string | string[]>
 draft(name?, {remove?}?): Promise<Region | Variant | string[] | boolean>
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>
@@ -250,6 +271,7 @@ help(topic?): string
 ```
 
 - `sprite()` with no arguments returns the active sprite.
+- `sketch` accepts inline data or a JSON file up to 1 MiB in allowed folders. Read `p.points`, `p.palette` and `p.paths[layer][index]` without editing. Use `p.image(layer)` for a transparent Image or `p.apply(s.id,{layers,frame?,prefix?,below?})` for new layers in source order. Backgrounds, reference images and `guide:true` layers stay out. Explicitly exclude unmarked helpers in older files. See `help("sketch")`.
 - `ramp` makes OKLCH shades, dark to light, one per key.
 - `palette` loads a named palette, or saves it when you pass colors.
 - `image` loads a PNG as pixels. See [Sprite sheets, GIFs and reference images](#sprite-sheets-gifs-and-reference-images).

@@ -45,6 +45,7 @@ import type {
   SpriteSummary,
   TagDirection,
 } from "./session.ts";
+import { sketchHandle } from "./sketch.ts";
 import type { Slice, SliceOptions } from "./slices.ts";
 import type { AutoRead, TileRead, Space } from "./spatial.ts";
 import { padded, readPixels, smartRead } from "./spatial.ts";
@@ -901,6 +902,19 @@ export const createRuntime = ({
     },
     ramp: (base: string, keys: string, o?: { hueShift?: number }) =>
       ramp(base, keys, o),
+    sketch: (source: unknown) =>
+      sketchHandle(source, workspace, {
+        get: (id) => run.session.get(id),
+        image: (canvas) => imageHandle(run, canvas),
+        reserve: (bytes) => {
+          if (bytes > run.regionBytesLeft) {
+            throw new Error(
+              "sketch: pixel budget exceeded. Import fewer layers."
+            );
+          }
+          run.regionBytesLeft -= bytes;
+        },
+      }),
     async sprite(o: SpriteOptions = {}): Promise<SpriteHandle> {
       const openPath =
         o.open === undefined ? undefined : await workspace.resolvePath(o.open);

@@ -169,7 +169,11 @@ export interface SpriteDraft {
   layerInfo: () => SheetLayer[];
   frames: () => number;
   linked: (layer: string, frame: number) => boolean;
-  readable: (layer: string, frame: number) => Uint8Array;
+  readable: (
+    layer: string,
+    frame: number,
+    patches?: LayerPatch[]
+  ) => Uint8Array;
   writable: (layer: string, frame: number) => Uint8Array;
   bounds: (layer: string, frame: number) => R.Rect | null;
   flatten: (frame: number, patch?: LayerPatch | LayerPatch[]) => R.Canvas;
@@ -664,15 +668,37 @@ const writableOf = (
   return buf.cur;
 };
 
+const patchedBytes = (data: Uint8Array, stride: number, item?: LayerPatch) => {
+  if (!item) {
+    return data;
+  }
+  const out = new Uint8Array(data);
+  const { width, height, data: bytes } = item.pixels;
+  for (let y = 0; y < height; y += 1) {
+    out.set(
+      bytes.subarray(y * width * 4, (y + 1) * width * 4),
+      ((item.y + y) * stride + item.x) * 4
+    );
+  }
+  return out;
+};
 const readableOf = (
   d: DraftState,
   layer: string,
-  frame: number
+  frame: number,
+  patches?: LayerPatch[]
 ): Uint8Array => {
   const { path } = pixelLayerOf(d, layer);
   checkFrame(d, frame);
   const buf = d.cels.get(celKey(path, frame));
-  return buf?.cur ?? buf?.base ?? new Uint8Array(canvasBytes(d));
+  const raw = buf?.cur ?? buf?.base ?? new Uint8Array(canvasBytes(d));
+  return patches
+    ? patchedBytes(
+        raw,
+        d.sprite.width,
+        patches.find((p) => p.layer === path)
+      )
+    : raw;
 };
 
 /** Re-keys every cel to frame `to(frame)`; cels mapped to null are dropped. */
@@ -1584,24 +1610,6 @@ export interface LayerPatch {
   pixels: R.Canvas;
 }
 
-export const patchedBytes = (
-  data: Uint8Array,
-  stride: number,
-  item?: LayerPatch
-) => {
-  if (!item) {
-    return data;
-  }
-  const out = new Uint8Array(data);
-  const { width, height, data: bytes } = item.pixels;
-  for (let y = 0; y < height; y += 1) {
-    out.set(
-      bytes.subarray(y * width * 4, (y + 1) * width * 4),
-      ((item.y + y) * stride + item.x) * 4
-    );
-  }
-  return out;
-};
 /** Compose uncommitted Regions without writing it into a linked cel. */
 const flattenDraft = (
   d: DraftState,
@@ -2037,7 +2045,8 @@ export const createSpriteStore = ({
       },
       palette: () => [...st.d.sprite.palette],
       quantize: (colors, o) => applyQuantize(st.d, colors, o),
-      readable: (layer, frame) => readableOf(st.d, layer, frame),
+      readable: (layer, frame, patches) =>
+        readableOf(st.d, layer, frame, patches),
       redo: (n) => history(st, "redo", n),
       resize: (width, height, o = {}) => {
         needExtension("resize", RESIZE_EXTENSION);

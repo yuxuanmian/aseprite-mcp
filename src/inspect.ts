@@ -5,7 +5,6 @@ import type { XY } from "./mask.ts";
 import * as R from "./raster.ts";
 import { renderSpriteView } from "./render.ts";
 import type { Rendered } from "./render.ts";
-import { patchedBytes } from "./session.ts";
 import type { SpriteDraft } from "./session.ts";
 import { nearest, overlap, readPixels, smartRead } from "./spatial.ts";
 import type { AutoRead, Space, TileRead } from "./spatial.ts";
@@ -65,18 +64,11 @@ const sourceOf = (d: SpriteDraft, ctx: Context, o: Source) => {
     ?.prepare()
     .filter((p) => p.count)
     .map((p) => p.patch);
-  const layer = (path: string): R.Canvas => {
-    const data = d.readable(path, frame);
-    return {
-      data: patchedBytes(
-        data,
-        d.width,
-        patches?.find((p) => p.layer === path)
-      ),
-      height: d.height,
-      width: d.width,
-    };
-  };
+  const layer = (path: string): R.Canvas => ({
+    data: d.readable(path, frame, patches),
+    height: d.height,
+    width: d.width,
+  });
   return {
     frame,
     layer,

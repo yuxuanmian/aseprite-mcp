@@ -29,6 +29,7 @@ import { createRegion } from "./region.ts";
 import type { RegionHandle } from "./region.ts";
 import type { OnionGhosts } from "./render.ts";
 import { buildSpriteExport, renderSpriteView } from "./render.ts";
+import { sampleStroke } from "./sample-stroke.ts";
 import { createSpriteStore } from "./session.ts";
 import type {
   ArtistChange,
@@ -84,6 +85,10 @@ interface CelRef {
 /** A PNG loaded by image(); `image` indexes the run's loaded pictures. */
 export interface ImageHandle {
   image: number;
+  sampleStroke: (
+    input: Parameters<typeof sampleStroke>[1],
+    o?: Parameters<typeof sampleStroke>[2]
+  ) => ReturnType<typeof sampleStroke>;
   smartRead: (
     o?: Parameters<typeof smartRead>[1]
   ) => ReturnType<typeof smartRead>;
@@ -379,6 +384,7 @@ const imageHandle = (run: Run, picture: R.Canvas): ImageHandle => {
     height: picture.height,
     image: run.loaded.length - 1,
     read: (o) => readPixels(picture, o),
+    sampleStroke: (input, o) => sampleStroke(picture, input, o),
     smartRead: (o) => smartRead(picture, o),
     width: picture.width,
   };

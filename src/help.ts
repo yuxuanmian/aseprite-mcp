@@ -5,7 +5,7 @@ export const DESCRIPTION = `Draw in Aseprite with JavaScript. Pixels (top left o
 Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>  // no args = the active sprite
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
-image(path): Promise<Image>  // PNG: read, smartRead, colors, components
+image(path): Promise<Image>  // PNG: read, smartRead, sampleStroke, colors, components
 draft(name?, {remove?}?): Promise<Region|Variant|string[]|boolean> // help("drafts")
 part(name?, image?): Promise<Image|string|string[]>  // cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
@@ -39,7 +39,7 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // help("files")
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect | "bounds", padding?): Region  // smartRead, patch, select, path, stroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
+  region(rect | "bounds", padding?): Region  // smartRead, patch, select, path, stroke, sampleStroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // text or [offset,...parts]. See help("maps")
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -49,7 +49,7 @@ Cel { layer, frame
   dither(r, colorA, colorB, o?: { ratio?, gradient?: "h"|"v", pattern? }): number  // see help("maps")
   recolor(map: { "#from": "#to" }, o?: { rect? }): number; clear(r?): number
   bounds(): Rect | null  // [x, y, w, h] of the non-transparent pixels; null when empty
-  read(o?: { rect?; palette? }): { palette, rows } }  // same format as map; pass your palette to keep its keys
+  read(o?: { rect?; palette?; offset?; limit? }): { palette, rows, tiles?, next? } } // help("maps")
 Rect = [x, y, w, h] | "selection". Colours are "#rgb", "#rrggbb" or "#rrggbbaa". Drawing methods return pixels changed.
 
 Rules:
@@ -342,6 +342,17 @@ r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})
   Accepts a polyline or one M/L/Q/C/Z path. Widths (1..64) interpolate at equal fractions of arc length.
   Use color:"#abc" or up to 32 [color,positiveWeight] bands. On a rightward path they run top to bottom.
   Round joins, nearest segment at crossings. The brush clips to the Region and mask. Keep points inside.
+- const brush=ref.sampleStroke([[5,9],[17,9]],{samples:5}) // Region or Image, polyline or path
+  Use a centerline inside a single part on transparent surroundings. Mask out touching ink on Regions.
+  Samples (2..64) are equally spaced by length. Each normal stops at transparency, mask, bounds or
+  radius (1..32 px per side, default 32). Transparent centers throw. Check clipped for bounds/radius.
+  Returns editable widths and sections:[{at,center,bands,clipped}]. Band weights are thickness shares.
+  r.stroke(newPath,brush) interpolates boundaries for matching color sequences. A different sequence
+  switches at the midpoint. Keep direction consistent. Small details and tight bends need review.
+- r.stroke(newPath,{...brush,segments:[{from:0.7,to:0.85,bands:[["#ffd",2],["#941",1]]}]})
+  Up to 64 ordered, disjoint intervals override color, bands or sections on the same stroke. Each takes
+  a color or bands. Fractions of arc length include from and exclude to, except 1 includes the end cap.
+  Gaps use the base paint. Check await r.inspect({compare:true}) before applying.
 - r.fit({from:["shoulder",[10,8]],to:["shoulder",[12,9]]}) maps two distinct points onto two others.
   Use local integer points or existing sprite anchor names within the Region. Returns pivot, translate,
   rotate, scale and pixels. One nearest-neighbor pass. A move outside the Region or mask throws.

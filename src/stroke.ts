@@ -1,60 +1,19 @@
-import { parseHex } from "./color.ts";
 import { replacePixels } from "./geometry.ts";
 import { clone } from "./mask.ts";
 import type { XY } from "./mask.ts";
 import { trace } from "./path.ts";
 import type { Command } from "./path.ts";
 import type { Canvas } from "./raster.ts";
+import { strokeColors } from "./stroke-colors.ts";
+import type { Brush } from "./stroke-colors.ts";
 
-interface Brush {
-  widths: number[];
-  color?: string;
-  bands?: [color: string, weight: number][];
-}
-
-const colors = ({ bands, color }: Brush) => {
-  if (bands === undefined) {
-    const solid = parseHex(color);
-    return () => solid;
-  }
-  if (
-    color !== undefined ||
-    !Array.isArray(bands) ||
-    !bands.length ||
-    bands.length > 32
-  ) {
-    throw new Error("stroke: supply a color or 1..32 bands.");
-  }
-  let sum = 0;
-  const stops = bands.map((band) => {
-    if (
-      !Array.isArray(band) ||
-      band.length !== 2 ||
-      !Number.isFinite(band[1]) ||
-      band[1] <= 0 ||
-      !Number.isFinite(sum + band[1])
-    ) {
-      throw new Error("stroke: expected [color, positive weight] bands.");
-    }
-    sum += band[1];
-    return { end: sum, rgba: parseHex(band[0]) };
-  });
-  return (fraction: number) => {
-    for (const stop of stops) {
-      if (fraction * sum < stop.end || stop.end === sum) {
-        return stop.rgba;
-      }
-    }
-    throw new Error("stroke: invalid band position.");
-  };
-};
 const widthAt = (widths: number[], fraction: number) => {
   const t = Math.min(1, fraction) * (widths.length - 1);
   const i = Math.floor(t);
   return widths[i] + ((widths[i + 1] ?? widths[i]) - widths[i]) * (t - i);
 };
 
-const segments = (cv: Canvas, input: Command[] | XY[]) => {
+export const segments = (cv: Canvas, input: Command[] | XY[]) => {
   if (!Array.isArray(input) || input.length < 2 || input.length > 1024) {
     throw new Error("stroke: use 2..1024 points or path commands.");
   }
@@ -92,7 +51,7 @@ export const stroke = (cv: Canvas, input: Command[] | XY[], o: Brush) => {
   ) {
     throw new Error("stroke: use 1..1024 widths in [1,64].");
   }
-  const ink = colors(o);
+  const ink = strokeColors(o);
   const { lines, length } = segments(cv, input);
   const radius = Math.max(...widths) / 2;
   if (lines.length * (2 * radius + 3) ** 2 > 16_000_000) {
@@ -116,7 +75,8 @@ export const stroke = (cv: Canvas, input: Command[] | XY[], o: Brush) => {
           continue;
         }
         best[index] = distance;
-        const width = widthAt(widths, (offset + t * size) / length);
+        const at = Math.min(1, (offset + t * size) / length);
+        const width = widthAt(widths, at);
         const side = dx * v - dy * u;
         // Half-open edges give even widths exactly N pixels on horizontal/vertical runs.
         if (distance > width / 2 || (distance === width / 2 && side >= 0)) {
@@ -124,7 +84,7 @@ export const stroke = (cv: Canvas, input: Command[] | XY[], o: Brush) => {
           continue;
         }
         const signed = side === 0 ? 0 : Math.sign(side) * distance;
-        out.data.set(ink(0.5 + signed / width), 4 * index);
+        out.data.set(ink(at, 0.5 + signed / width), 4 * index);
       }
     }
   }

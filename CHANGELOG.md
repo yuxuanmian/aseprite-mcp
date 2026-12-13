@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Regions and Images can sample stroke widths and color bands from reference paths. Region strokes can reuse those sections and add color or band overrides along the path.
+
 - Added composite maps with layer attribution, batched contact checks and translated reference diffs for Sprites and unapplied variants. Cel, Region and Image reads now return paged tiles on palette overflow.
 
 - Added per-row offsets and repeated keys to Cel and Region maps and sparse Region patches. Horizontal flips now respect Unicode pixel keys.

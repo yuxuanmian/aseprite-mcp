@@ -668,3 +668,161 @@ test("aligned reference moves six pixels and tracks exact edits across layer, im
     /inside/u
   );
 });
+
+test("sampleStroke measures changing ordered bands on Regions and Images, then repaints editable sections", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ const palette={h:"#fee",s:"#5248"}
+ r.map(palette,["hhhhh","ssshh","ssssh","sssss"],{x:3,y:4})
+ const path=[[3,6],[4,6],[7,6]]
+ const b=r.sampleStroke(path,{samples:3})
+ const reverse=r.extract().sampleStroke([[7,6],[3,6]],{samples:2})
+ const [v]=r.variants(1)
+ v.clear()
+ v.stroke([[2,10],[18,10]],b)
+ const column=x=>[8,9,10,11].map(y=>v.pick(x,y))
+ const before=[column(2),column(9),column(18)]
+ b.sections[0].bands[0][0]="#ff0"
+ v.stroke([[2,10],[18,10]],b)
+ return [b.widths,b.sections.map(s=>[s.at,s.center,s.bands[0][1],s.clipped]),reverse.sections[0].bands,before,v.pick(2,8),r.pick(3,4)]
+ `);
+  const h = "#ffeeee";
+  const s = "#55224488";
+  assert.deepEqual(a.value, [
+    [4, 4, 4],
+    [
+      [0, [3, 6], 0.25, false],
+      [0.5, [5, 6], 0.25, false],
+      [1, [7, 6], 0.75, false],
+    ],
+    [
+      [s, 0.25],
+      [h, 0.75],
+    ],
+    [
+      [h, s, s, s],
+      [h, s, s, s],
+      [h, h, h, s],
+    ],
+    "#ffff00",
+    h,
+  ]);
+});
+test("sampleStroke measures width along a diagonal, respects masks, and flags cropped samples", async (t) => {
+  const { run, rejects } = await setup(t);
+  const a = await run(`${setupArt}
+ r.stroke([[2,2],[16,16]],{widths:[4],color:"#f88"})
+ const diag=r.sampleStroke([[4,4],[14,14]],{samples:2})
+ r.clear()
+ r.stroke([[1,10],[18,10]],{widths:[9,5],color:"#fff"})
+ const path=[[1,10],[18,10]]
+ const taper=r.sampleStroke(path,{samples:2})
+ const cap=r.sampleStroke(path,{samples:2,radius:2})
+ r.select({rect:[0,9,20,3]})
+ const cut=r.sampleStroke(path,{samples:3})
+ return [diag.widths[0],taper.widths,cap.sections[1].clipped,cap.widths,cut.widths]
+ `);
+  const [diagonal, ...rest] = a.value as [number, ...unknown[]];
+  assert.ok(Math.abs(diagonal - 3 * Math.SQRT2) < 1e-8);
+  assert.deepEqual(rest, [[9, 5], true, [4, 4], [3, 3, 3]]);
+  await rejects(`${setupArt}r.sampleStroke([[2,2],[5,2]])`, /transparent/u);
+  await rejects(
+    `${setupArt}r.sampleStroke([[2,2],[5,2]],{samples:65})`,
+    /samples/u
+  );
+});
+test("stroke interpolates compatible stops, switches palettes at midpoints, and leaves no seams at cuffs", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ const path=[[2,8],[4,8],[18,8]]
+ const sections=[{at:0,bands:[["#fff",1],["#444",3]]},{at:1,bands:[["#fff",3],["#444",1]]}]
+ r.stroke(path,{widths:[4],sections})
+ const light=x=>[6,7,8,9].filter(y=>r.pick(x,y)==="#ffffff").length
+ const widths=[light(2),light(10),light(18)]
+ r.stroke(path,{widths:[3,5,3],sections:[{at:0,color:"#112"},{at:1,color:"#366"}],segments:[
+ {from:.25,to:.5,color:"#cfb"},{from:.5,to:.625,bands:[["#ff0",1],["#720",1]]},{from:.875,to:1,color:"#567"}]})
+ return [widths,[5,6,9,10,11,12,15,16,18,19].map(x=>r.pick(x,8)),r.pick(10,7),r.components().total]`);
+  assert.deepEqual(a.value, [
+    [1, 2, 3],
+    [
+      "#111122",
+      "#ccffbb",
+      "#ccffbb",
+      "#772200",
+      "#772200",
+      "#336666",
+      "#336666",
+      "#556677",
+      "#556677",
+      "#556677",
+    ],
+    "#ffff00",
+    1,
+  ]);
+});
+test("segmented strokes follow a bend and a Bezier path under a mask and reject malformed intervals atomically", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ let errors=0
+ const input=[[2,3],[10,3],[10,11]]
+ for (const segments of [[{from:.6,to:.8,color:"#fff"},{from:.7,to:1,color:"#fff"}],[{from:.5,to:.5,color:"#fff"}],[{from:0,to:2,color:"#fff"}],[{from:.2,to:.3,bands:[["#111",-1]]}]]){
+   try{r.stroke(input,{widths:[3],color:"#fff",segments})}catch(e){errors++}
+ }
+ try{r.stroke(input,{widths:[4],sections:[{at:0,color:"#fff"},{at:0,color:"#333"},{at:1,color:"#123"}]})}catch(e){errors++}
+ const unchanged=r.diff().pixels
+ const brush={widths:[3,5,3],bands:[["#211",1],["#eee",2]],segments:[{from:.375,to:.625,color:"#0af"}]}
+ r.stroke(input,brush)
+ const straight=[[7,3],[8,3],[10,3],[10,4],[10,5]].map(([x,y])=>r.pick(x,y))
+ r.clear()
+ r.select({rect:[1,1,17,17]});r.select({rect:[9,8,1,1]},"subtract")
+ const curve=[["M",1,16],["Q",9,0,17,16]]
+ r.stroke(curve,brush)
+ const sample=r.sampleStroke([["M",2,14],["Q",9,2,16,14]],{samples:2})
+ return [errors,unchanged,straight,r.pick(9,8),r.pick(8,8),r.pick(10,8),r.components().total,r.diff().outside,sample.widths.length]
+ `);
+  assert.deepEqual(a.value, [
+    5,
+    0,
+    ["#eeeeee", "#00aaff", "#00aaff", "#00aaff", "#eeeeee"],
+    "#00000000",
+    "#00aaff",
+    "#00aaff",
+    1,
+    0,
+    2,
+  ]);
+});
+
+test("sampled single-pixel bands survive normalization on odd and even widths", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`const s=await sprite({new:[12,40]})
+ const r=s.cel("Layer 1").region([0,0,12,40])
+ const failures=[]
+ for(let n=2;n<=32;n++){
+  const y=20-Math.floor(n/2),path=[[2,20],[9,20]]
+  r.clear()
+  for(let i=0;i<n;i++) r.map({a:"#"+(i+4096).toString(16)+"aa"},["aaaaaaaa"],{x:2,y:y+i})
+  const b=r.sampleStroke(path,{samples:2})
+  const column=()=>Array.from({length:n},(_,i)=>r.pick(5,y+i)).join()
+  const before=column()
+  r.clear()
+  r.stroke(path,b)
+  if(before!==column())failures.push(n)
+ }
+ return failures`);
+  assert.deepEqual(a.value, []);
+});
+
+test("unambiguous layer names in contacts and diff resolve the same nested variant as the composite", async (t) => {
+  const { run } = await setup(t);
+  const a = await run(`${setupArt}
+ s.layer("arm",{group:true});s.layer("glove",{parent:"arm"})
+ c.px([[3,3,"#aab"]])
+ const [variant]=s.variants(["arm/glove"],1,{rect:[2,2,3,3]})
+ variant.region("arm/glove").px([[1,1,"#aab"]])
+ const d=s.alignedDiff(c,{rect:[0,0,8,8],layer:"glove",variant})
+ const v=s.contacts([["glove","Layer 1"]],{variant})
+ const preview=await c.region([2,2,3,3]).inspect({rows:true,composite:true})
+ return [d.pixels,v[0].overlap,preview.rows[1]]`);
+  assert.deepEqual(a.value, [0, 1, ".a"]);
+});

@@ -30,6 +30,7 @@ import type { ImageHandle } from "./program.ts";
 import * as R from "./raster.ts";
 import { diagnose, difference } from "./region-check.ts";
 import type { CheckOptions } from "./region-check.ts";
+import { sampleStroke } from "./sample-stroke.ts";
 // Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
 import { spatial, smartRead, readPixels, globalRect } from "./spatial.ts";
 import type { Space, Tile, AutoRead } from "./spatial.ts";
@@ -420,6 +421,10 @@ const regionHandle = (
       draw((c) => remapRamp(c, o)),
     rim: (colors: string[], light: XY = [-1, -1]) =>
       draw((c) => border(c, colors, light)),
+    sampleStroke: (
+      input: Parameters<typeof sampleStroke>[1],
+      o?: Parameters<typeof sampleStroke>[2]
+    ) => sampleStroke(mask ? masked(edit, mask) : edit, input, o),
     shade: (o?: Parameters<typeof shade>[1]) => draw((c) => shade(c, o)),
     smoothContour: (o: Parameters<typeof smoothContour>[1]) =>
       smoothContour(edit, o, mask),

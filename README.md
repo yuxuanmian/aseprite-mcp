@@ -331,6 +331,50 @@ r.fit({
 return await r.inspect({ compare: true, composite: true });
 ```
 
+To reuse the light and shade of an existing sleeve, sample its centerline in a Region or Image. Remove neighboring ink with a Region mask before sampling. This example previews a bent arm with a gold cuff on a separate variant. Coordinates assume the original sleeve runs from left to right at y = 22.
+
+```js
+const s = await sprite();
+const sleeve = s.cel("sleeve").region([0, 0, 80, 50]);
+const brush = sleeve.sampleStroke(
+  [
+    [15, 22],
+    [59, 22],
+  ],
+  { samples: 5 }
+);
+const [v] = s.variants(["sleeve"], 1, { rect: [0, 0, 80, 50] });
+const arm = v.region("sleeve");
+arm.clear();
+arm.stroke(
+  [
+    ["M", 14, 22],
+    ["L", 32, 34],
+    ["Q", 37, 37, 42, 31],
+    ["L", 59, 14],
+  ],
+  {
+    ...brush,
+    segments: [
+      {
+        from: 0.76,
+        to: 0.87,
+        bands: [
+          ["#fff4b3", 2],
+          ["#ffc850", 3],
+          ["#be5840", 2],
+        ],
+      },
+    ],
+  }
+);
+return await s.compare([v], { scale: 5 });
+```
+
+The editable `brush.widths` and `brush.sections` are sampled at equal arc lengths. Each section has a position `at`, local `center`, ordered `bands` with fractional thickness and a `clipped` flag for readings that hit the boundary or radius. Sample centers must land on ink. Keep the same path direction to preserve the lit side. Matching color sequences interpolate their boundaries. Different sequences switch halfway without blending colors.
+
+Use `segments` with any base paint for cuffs or repeating stripes. Each segment overrides the paint with `color` or `bands` from its start fraction up to the next boundary, excluding its end unless it ends at 1. Keep them sorted and disjoint. Uncovered spans keep their base paint. Check small bends in the preview. See `help("paint")`.
+
 ### Comparing variants across calls
 
 ```js

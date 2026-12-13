@@ -99,6 +99,145 @@ test("48x48 map + outline + critique view writes a PNG and commits once", async 
   assert.deepEqual(pixel(cel(link, id), 48, 0, 0), [0, 0, 0, 0]);
 });
 
+test("a region previews a wider hem without a commit, then applies in one reversible step", async () => {
+  const { link, run } = await setup();
+  const id = pass(
+    await run(`
+    const s = await sprite({ new: [80, 54] })
+    const c = s.cel("Layer 1")
+    c.rect([24, 6, 32, 40], "#be23ba", {fill: true})
+    c.px([[7, 45, "#f00"], [72, 45, "#0f0"]])
+    return s.id
+  `)
+  ).value as number;
+  const original = cel(link, id);
+  assert.ok(original);
+  const before = new Uint8Array(original);
+  const edit = `
+    const r = (await sprite()).cel("Layer 1").region([8, 6, 64, 40])
+    r.reshape({left:[[0,0],[39,-8]], right:[[0,0],[39,8]]})
+  `;
+  const preview = pass(
+    await run(`${edit}
+    return await r.inspect({compare:true, scale:2})
+  `)
+  );
+  assert.deepEqual(preview.commit, []);
+  assert.deepEqual(cel(link, id), before);
+  assert.equal(preview.images.length, 1);
+  const view = decodePng(await readFile(preview.images[0]));
+  assert.equal(view.width, (64 * 2 + 1) * 2);
+  assert.equal(view.height, 80);
+  assert.deepEqual(
+    pixel(view.data, view.width, (65 + 8) * 2, 78),
+    [190, 35, 186, 255]
+  );
+  assert.ok(!JSON.stringify(preview.value).includes("rows"));
+
+  const applied = pass(
+    await run(`${edit}
+    return [r.apply(), r.apply()]
+  `)
+  );
+  assert.deepEqual(applied.value, [320, 0]);
+  assert.equal(applied.commit.length, 1);
+  assert.equal(applied.commit[0].pixels, 320);
+  const after = cel(link, id);
+  assert.ok(after);
+  for (let y = 0; y < 54; y += 1) {
+    for (let x = 0; x < 80; x += 1) {
+      if (x < 8 || x >= 72 || y <= 6 || y > 45) {
+        assert.deepEqual(pixel(after, 80, x, y), pixel(before, 80, x, y));
+      }
+    }
+  }
+  assert.deepEqual(pixel(after, 80, 16, 45), [190, 35, 186, 255]);
+  assert.deepEqual(pixel(after, 80, 63, 45), [190, 35, 186, 255]);
+  pass(await run("await (await sprite()).undo()"));
+  assert.deepEqual(cel(link, id), before);
+});
+
+test("reshape handles more colours than a pixel map can represent", async () => {
+  const { link, run } = await setup();
+  const id = pass(await run("return (await sprite({new:[24,12]})).id"))
+    .value as number;
+  link.artist(id, "Layer 1", 0, (data, width) => {
+    for (let i = 0; i < 180; i += 1) {
+      const x = 3 + (i % 18);
+      const y = 1 + Math.floor(i / 18);
+      data.set([i, 30, 70, 255], 4 * (y * width + x));
+    }
+  });
+  const result = pass(
+    await run(`
+    const r = (await sprite()).cel("Layer 1").region([0,0,24,12])
+    r.reshape({left:[[1,0],[10,-2]], right:[[1,0],[10,2]]})
+    r.shift(0,1)
+    return r.apply()
+  `)
+  );
+  assert.equal(result.value, result.commit[0].pixels);
+  const after = cel(link, id);
+  assert.deepEqual(pixel(after, 24, 1, 11), [162, 30, 70, 255]);
+  assert.deepEqual(pixel(after, 24, 22, 11), [179, 30, 70, 255]);
+  assert.deepEqual(pixel(after, 24, 3, 1), [0, 0, 0, 0]);
+});
+
+test("regions use local coordinates, retain unrelated edits and respect the selection", async () => {
+  const { link, run } = await setup();
+  const id = pass(await run("return (await sprite({new:[16,16]})).id"))
+    .value as number;
+  link.sprite(id).state.selection = [3, 4, 7, 3];
+  const result = pass(
+    await run(`
+    const c = (await sprite()).cel("Layer 1")
+    const p = {r:"#f00", b:"#00f", e:"#00000000"}
+    const r = c.region("selection")
+    r.map(p, ["rrr","rrr","rrr"], {x:1})
+    r.shiftRows([[0,0],[2,2]])
+    r.recolor({"#f00":"#00f"}, {rect:[2,1,2,1]})
+    r.map(p, [".e"], {x:3,y:2})
+    r.px([[6,2,"#00f"]])
+    c.px([[3,4,"#00f"]])
+    const detail = r.read({rect:[2,1,3,1],palette:p})
+    return [r.x,r.y,r.width,r.height,detail.rows,r.apply(),c.read({rect:"selection",palette:p}).rows]
+  `)
+  );
+  assert.deepEqual(result.value, [
+    3,
+    4,
+    7,
+    3,
+    ["bbr"],
+    9,
+    ["brrr", "..bbr", "...r.rb"],
+  ]);
+});
+
+test("regions reject conflicting edits, invalid coordinates and clipping", async () => {
+  const start = `
+    const c = (await sprite({new:[8,8]})).cel("Layer 1")
+    const r = c.region([2,2,4,4])
+    r.px([[0,0,"#fff"], [3,3,"#fff"]])
+  `;
+  const cases = [
+    ['c.px([[5,5,"#f00"]]); r.apply()', /conflicting edit/u],
+    ["c.region([5,5,4,4])", /nonempty rect/u],
+    ["r.shiftRows([[0,-1]])", /row 0/u],
+    ["r.shift(1,0)", /leave the region/u],
+    ['r.map({a:"#f00"},["aa"],{x:3})', /nonempty rect/u],
+    ['r.px([[1,4,"#fff"]])', /nonempty rect/u],
+  ] as const;
+  await Promise.all(
+    cases.map(async ([code, message]) => {
+      const { run } = await setup();
+      const result = fail(await run(start + code));
+      assert.match(result.error.message, message);
+      assert.deepEqual(result.commit, []);
+    })
+  );
+});
+
 test("12-frame animation commits one undo step; undo restores one frame", async () => {
   const { link, run } = await setup();
   const r = await run(`
@@ -282,7 +421,7 @@ test("program errors name what exists", async () => {
 
 test("a symlink inside an allowed folder cannot reach outside it", async () => {
   const { dir, run } = await setup();
-  await symlink("/etc/hosts", nodePath.join(dir, "hosts.aseprite"));
+  await symlink(import.meta.filename, nodePath.join(dir, "hosts.aseprite"));
   const r = await run(
     `await sprite({ open: ${JSON.stringify(nodePath.join(dir, "hosts.aseprite"))} })`
   );
@@ -349,6 +488,9 @@ test("DESCRIPTION stays under 5,500 characters and help topics resolve", () => {
   );
   for (const t of [
     "maps",
+    "region",
+    "masks",
+    "review",
     "animation",
     "layers",
     "critique",

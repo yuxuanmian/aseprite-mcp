@@ -146,7 +146,7 @@ const unpackKey = (key: number): [number, number, number, number] => [
 export const colorKey = (c: unknown): number => keyOf(rgba(c));
 export const keyHex = (key: number): string => formatHex(unpackKey(key));
 
-const checkRect = (r: unknown): Rect => {
+export const checkRect = (r: unknown): Rect => {
   if (
     !Array.isArray(r) ||
     r.length !== 4 ||
@@ -832,6 +832,140 @@ export const shift = (
   return n;
 };
 
+export type RowOffsets = [row: number, dx: number][];
+export interface ReshapeOptions {
+  left?: RowOffsets;
+  right?: RowOffsets;
+  span?: "bounds" | "row";
+}
+
+/** Interpolate in local rows, holding the first and last offsets beyond the anchors. */
+const rowOffsets = (
+  points: RowOffsets | undefined,
+  height: number
+): Float64Array => {
+  const offsets = new Float64Array(height);
+  if (points === undefined) {
+    return offsets;
+  }
+  if (!Array.isArray(points) || !points.length) {
+    throw new Error("reshape: expected a nonempty list of [row, dx] anchors.");
+  }
+  let previous = -1;
+  let start = 0;
+  for (const point of points) {
+    if (
+      !Array.isArray(point) ||
+      point.length !== 2 ||
+      !Number.isSafeInteger(point[0]) ||
+      !Number.isSafeInteger(point[1])
+    ) {
+      throw new Error(
+        "reshape: each [row, dx] must contain two whole numbers."
+      );
+    }
+    const [row, dx] = point;
+    if (row <= previous || row >= height) {
+      throw new Error(
+        `reshape: rows must increase strictly within 0..${height - 1}.`
+      );
+    }
+    if (previous < 0) {
+      offsets.fill(dx, 0, row);
+    } else {
+      for (let y = previous; y < row; y += 1) {
+        const offset =
+          start + ((dx - start) * (y - previous)) / (row - previous);
+        // Round ties away from zero so mirrored anchors stay symmetric.
+        offsets[y] = Math.sign(offset) * Math.round(Math.abs(offset));
+      }
+    }
+    previous = row;
+    start = dx;
+  }
+  return offsets.fill(start, previous);
+};
+
+// Share a horizontal reference across rows by default. Measuring a pointed tip on
+// its own would give a two-pixel detail the same extra width as the entire hem.
+const visibleSpans = (
+  { data, width, height }: Canvas,
+  span: "bounds" | "row"
+) => {
+  const bounds = [width, -1];
+  const rows: (number[] | null)[] = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let first = 0;
+    let last = width - 1;
+    while (first < width && !data[(row + first) * 4 + 3]) {
+      first += 1;
+    }
+    if (first === width) {
+      rows.push(null);
+      continue;
+    }
+    while (!data[(row + last) * 4 + 3]) {
+      last -= 1;
+    }
+    bounds[0] = Math.min(bounds[0], first);
+    bounds[1] = Math.max(bounds[1], last);
+    rows.push(span === "row" ? [first, last] : bounds);
+  }
+  return rows;
+};
+
+/** Map each row to new edges. Sample backwards to avoid gaps and new colours. */
+export const reshape = (
+  cv: Canvas,
+  { left, right, span = "bounds" }: ReshapeOptions
+): number => {
+  if (left === undefined && right === undefined) {
+    throw new Error("reshape: supply left or right anchors.");
+  }
+  if (span !== "bounds" && span !== "row") {
+    throw new Error('reshape: span must be "bounds" or "row".');
+  }
+  const { width, height, data } = cv;
+  const dl = rowOffsets(left, height);
+  const dr = rowOffsets(right, height);
+  const next = new Uint8Array(data.length);
+  for (const [y, edges] of visibleSpans(cv, span).entries()) {
+    if (!edges) {
+      continue;
+    }
+    const row = y * width;
+    const [first, last] = edges;
+    const lo = first + dl[y];
+    const hi = last + dr[y];
+    if (lo < 0 || hi >= width || hi < lo) {
+      throw new Error(
+        `reshape: row ${y} would span ${lo}..${hi} outside 0..${width - 1} or cross. Include transparent margins or reduce offsets.`
+      );
+    }
+    for (let x = lo; x <= hi; x += 1) {
+      // At exact half-pixels prefer the outer edge, keeping both outlines symmetric.
+      const t = hi === lo ? 0.5 : (x - lo) / (hi - lo);
+      const sample = t * (last - first);
+      const dx = t < 0.5 ? Math.ceil(sample - 0.5) : Math.round(sample);
+      const src = (row + first + dx) * 4;
+      const dest = (row + x) * 4;
+      next[dest] = data[src];
+      next[dest + 1] = data[src + 1];
+      next[dest + 2] = data[src + 2];
+      next[dest + 3] = data[src + 3];
+    }
+  }
+  let changed = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (keyAt(data, i) !== keyAt(next, i)) {
+      changed += 1;
+    }
+  }
+  data.set(next);
+  return changed;
+};
+
 /** Replace exact colours: { "#from": "#to" }. */
 export const recolor = (
   cv: Canvas,
@@ -865,6 +999,10 @@ export const clear = (cv: Canvas, r?: Rect): number => {
   }
   return n;
 };
+
+export class PaletteOverflowError extends Error {
+  override name = "PaletteOverflowError";
+}
 
 /**
  * Reads pixels back in the `map` format. Keys from `palette` stay for the colours they name; other colours get
@@ -903,8 +1041,8 @@ export const read = (
       if (key === undefined) {
         const next = spare.next();
         if (next.done) {
-          throw new Error(
-            `Region has more than ${MAP_KEYS.length} colours; read a smaller rect or use view().`
+          throw new PaletteOverflowError(
+            `No free character among ${MAP_KEYS.length} palette keys. Read a smaller rect or preview without rows.`
           );
         }
         key = next.value;

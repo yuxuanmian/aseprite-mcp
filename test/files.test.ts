@@ -80,7 +80,7 @@ test("resolvePath handles bare names, allowed paths, relative paths and symlink 
 
   await mkdir(spritesDir, { recursive: true });
   const escape = nodePath.join(dir, "escape.aseprite");
-  await symlink("/etc/hosts", escape);
+  await symlink(import.meta.filename, escape);
   await assert.rejects(ws.resolvePath(escape), /outside the allowed folders/u);
 });
 

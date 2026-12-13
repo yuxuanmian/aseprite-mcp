@@ -25,6 +25,103 @@ test("map writes keys, skips '.' and ' ', erases with #00000000, honours the off
   assert.deepEqual(show(cv), ["rrrrr", "rgrr.", "rggrr"]);
 });
 
+test("reshape widens the lower rows symmetrically, anchoring the waist and copying exact shades", () => {
+  const cv = canvas([
+    "...rbg...",
+    "...rbg...",
+    "...rbg...",
+    "...rbg...",
+    "...rbg...",
+  ]);
+  R.reshape(cv, {
+    left: [
+      [0, 0],
+      [4, -2],
+    ],
+    right: [
+      [0, 0],
+      [4, 2],
+    ],
+  });
+  assert.deepEqual(show(cv), [
+    "...rbg...",
+    "..rrbgg..",
+    "..rrbgg..",
+    ".rrbbbgg.",
+    ".rrbbbgg.",
+  ]);
+});
+
+test("reshape keeps a pointed hem narrow across rows", () => {
+  const cv = canvas(["..rrrrr..", "...ggg...", "....b...."]);
+  R.reshape(cv, { left: [[0, -2]], right: [[0, 2]] });
+  assert.deepEqual(show(cv), ["rrrrrrrrr", "..ggggg..", "....b...."]);
+});
+
+test("reshape respects empty rows, gaps, alpha, single pixels and one-sided narrowing", () => {
+  const palette = { ...P, b: "#0000ff80" };
+  const cv = canvas([".......", "..r.g..", "..b....", "..rbg.."], palette);
+  R.reshape(cv, {
+    left: [[1, 1]],
+    right: [
+      [2, 1],
+      [3, -1],
+    ],
+    span: "row",
+  });
+  assert.deepEqual(show(cv, palette), [
+    ".......",
+    "...r.g.",
+    "...b...",
+    "...b...",
+  ]);
+  assert.equal(R.reshape(cv, { right: [[0, 0]] }), 0);
+  R.reshape(cv, {
+    right: [
+      [2, 0],
+      [3, 2],
+    ],
+    span: "row",
+  });
+  assert.deepEqual(show(cv, palette), [
+    ".......",
+    "...r.g.",
+    "...b...",
+    "...bbb.",
+  ]);
+});
+
+test("reshape validates anchors and never leaves a half-edited canvas on overflow", () => {
+  const rows = ["..bg..", "r....g"];
+  const cv = canvas(rows);
+  for (const left of [
+    [],
+    [
+      [0, 1],
+      [0, 2],
+    ],
+    [[-1, 0]],
+    [[2, 0]],
+    [[0.5, 1]],
+    [[0, 0.1]],
+  ]) {
+    assert.throws(
+      () => R.reshape(cv, { left: left as R.RowOffsets }),
+      /reshape/u
+    );
+  }
+  assert.throws(() => R.reshape(cv, {}), /anchors/u);
+  assert.throws(
+    () => R.reshape(cv, { left: [[0, -1]], span: "row" }),
+    /row 1/u
+  );
+  assert.throws(
+    () => R.reshape(cv, { right: [[0, -2]], span: "row" }),
+    /row 0/u
+  );
+  assert.deepEqual(show(cv), rows);
+});
+
 test("map flips h, v and hv", () => {
   const rows = ["rg", "b."];
   const at = (flip: R.Flip) => {

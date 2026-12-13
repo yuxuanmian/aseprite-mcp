@@ -77,6 +77,9 @@ export interface Workspace {
   pruneViews: () => Promise<void>;
   loadPalette: (name: string) => Promise<Palette>;
   savePalette: (name: string, colors: Palette) => Promise<void>;
+  listParts: () => Promise<string[]>;
+  loadPart: (name: string) => Promise<Buffer>;
+  savePart: (name: string, png: Buffer) => Promise<void>;
   createBackups: (opts: {
     link: Link;
     log?: (...args: unknown[]) => void;
@@ -361,6 +364,50 @@ export const createWorkspace = (
     await rename(tmp, cfg.palettesFile);
   };
 
+  // Keep named cutouts and masks in the configured sprites folder. Resolve every
+  // path through the usual allowlist, including the directory used for listing.
+  const partPath = async (name: string): Promise<string> => {
+    if (
+      !cfg.spritesDir ||
+      typeof name !== "string" ||
+      !/^[a-z0-9_-]{1,60}$/u.test(name)
+    ) {
+      throw new Error(
+        "part: configure a sprites folder and use 1-60 lowercase letters, digits, _ or -."
+      );
+    }
+    const filename = `part-${name}.png`;
+    const resolved = await resolvePath(filename);
+    if (resolved !== path.join(await realpath(cfg.spritesDir), filename)) {
+      throw new Error(
+        "part: expected a regular file inside the sprites folder."
+      );
+    }
+    return resolved;
+  };
+  const listParts = async () => {
+    if (!cfg.spritesDir) {
+      throw new Error("part: configure a sprites folder.");
+    }
+    await mkdir(cfg.spritesDir, { recursive: true });
+    const dir = await resolvePath(path.resolve(cfg.spritesDir));
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((f) => f.isFile() && /^part-[a-z0-9_-]{1,60}\.png$/u.test(f.name))
+      .map((f) => f.name.slice(5, -4))
+      .toSorted();
+  };
+  const savePart = async (name: string, png: Buffer) => {
+    const file = await partPath(name);
+    const tmp = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+    await writeFile(tmp, png, { flag: "wx" });
+    try {
+      await rename(tmp, file);
+    } finally {
+      await unlink(tmp).catch(ignore);
+    }
+  };
+
   const createBackups = ({
     link,
     log,
@@ -517,12 +564,15 @@ export const createWorkspace = (
     autosaveDir: cfg.autosaveDir,
     createBackups,
     libDir: cfg.libDir,
+    listParts,
     loadPalette,
+    loadPart: async (name) => readFile(await partPath(name)),
     loadRemoteToken,
     loadToken,
     pruneViews,
     resolvePath,
     savePalette,
+    savePart,
     saveView,
     viewsDir: cfg.viewsDir,
   };

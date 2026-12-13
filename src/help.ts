@@ -5,12 +5,13 @@ export const DESCRIPTION = `Draw pixel art live in the user's Aseprite by runnin
 Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>  // no args = the active sprite
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
-image(path): Promise<Image>  // load a PNG reference: Image { image, width, height, read(o?), colors(max = 32), downscale(factor) }
+image(path): Promise<Image>  // PNG: width, height, read, colors, downscale, components
+part(name?, image?): Promise<Image|string|string[]>  // save, load or list cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
-lib(name?, code?): Promise<string[] | string>  // save helper code: lib(name, code); read: lib(name); list: lib()
-use(name): void  // top-level use("style") puts a saved library's functions in scope; see help("lib")
-help(topic?): string  // topics: maps, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
+lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
+use(name): void  // top-level use("style") loads a saved library
+help(topic?): string  // maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
   layers(): string[]  // paths, bottom to top; "group/child"
@@ -23,7 +24,7 @@ Sprite { id, name, width, height, colorMode
   slice(name, o?: { bounds?, center?, pivot?: [x, y], color?, data?, rename?, remove? }): void; slices(): Slice[]  // see help("export")
   lint(o?: { frame?, layer?, checks?, palette? }): { total, counts, issues }  // see help("lint")
   view(o?: { frame?: number | "all"; rect?; scale?; critique?; background?: "#080707"; grid?; rulers?; onion? }): Promise<{ path, width, height }>  // see help("view")
-  resize(w, h, o?: { x?, y? }): Sprite  // canvas size, not scale; art moves by (x, y), default bottom-centred; use the returned handle
+  resize(w, h, o?: { x?, y? }): Sprite  // canvas, bottom-centred. Use returned handle
   palette(): string[]; setPalette(colors | { from: "art", max? }, o?: { remap? }): Promise<string[]>  // see help("palette")
   setColorMode(mode, o?: { dither? }): Promise<Sprite>  // use the returned handle
   quantize(colors | Palette, o?: { layer?, dry? }): { pixels, cels, offColors, off }  // snap art to colors
@@ -33,6 +34,7 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
+  region(rect): Region  // select, extract, paste, patch, reshape, deform, inspect, diff, check, repair, apply. See help("region")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -48,11 +50,11 @@ Rect = [x, y, w, h] | "selection". Colours are "#rgb", "#rrggbb" or "#rrggbbaa".
 Rules:
 - Edits go to a draft. When the program returns, each touched sprite commits as ONE undo step ("MCP: program").
 - A throw or timeout commits nothing; the result lists what it discarded. await s.commit("label") is a checkpoint that survives a later throw.
-- Pixel loops belong in methods: map/rect/fill/shift run natively; a JS loop per pixel is slow.
+- Use native methods instead of JS pixel loops.
 - Return only what you need (counts, a few rows), never whole sprites or handles.
-- view() writes a PNG and returns its path; open the file to look. Use critique: true to judge colour, values and silhouette in one image.
-- The result's warnings name each drawing call that dropped pixels outside the canvas; move the art or s.resize().
-- The result's commit list reports merged and lost: if the artist drew on the same cels meanwhile, both edits are kept and the artist wins where you overlap.
+- view() returns a PNG path. critique: true shows colour, values, silhouette and 1x.
+- Warnings report clipping. Move the art or s.resize().
+- Commit entries report merged and lost. Concurrent artist edits win on overlapping pixels.
 
 Example:
 const s = await sprite({ new: [32, 32] })
@@ -73,7 +75,10 @@ type HelpTopic =
   | "lib"
   | "lint"
   | "maps"
+  | "masks"
   | "palette"
+  | "region"
+  | "review"
   | "view";
 
 const TOPICS: Record<HelpTopic, string> = {
@@ -253,6 +258,32 @@ const TOPICS: Record<HelpTopic, string> = {
   The pattern follows canvas x and y, so two dithered rects side by side tile without a seam. "#00000000" as a
   colour dithers to transparency. Returns pixels changed.`,
 
+  masks: `Region masks and reusable parts
+const r = (await sprite()).cel("trim").region([8,6,64,40])
+r.select({wand:[10,20], tolerance:6})
+r.select({rect:[0,0,64,4]}, "subtract")
+await r.inspect({mask:true})
+await part("cuff",r.extract({trim:true}))
+await part("cuff-mask",r.mask())
+- Coordinates are local. r.select(spec, mode) returns the selected pixel count. Modes: "replace" (default),
+  "add", "subtract", "intersect". r.deselect() removes the mask, so all pixels are editable. r.invert()
+  swaps selected and protected pixels. r.grow(n=1) and r.shrink(n=1) use four neighbours per step.
+- Pass one selector per call. {rect:[x,y,w,h]}, {polygon:[[x,y],...]} (3-256 points, boundary included),
+  {opaque:true} for all nontransparent pixels, {alpha:[min,max]} inclusive 0..255, {connected:[x,y]} for a
+  four-connected nontransparent component. {colors:["#fff","#ddd"]} matches across the region, {wand:[x,y]}
+  matches a four-connected area of the seed colour. Both accept tolerance 0..255 per RGBA channel.
+- r.components({rect?,minPixels?,limit?}) and img.components(...) list connected artwork by descending size.
+  Returns {total,items:[{bounds,seed,pixels}]}, default limit 32, max 256. Use seed with connected or bounds
+  with paste's rect. r.bounds() returns the bounds of selected visible pixels, or null.
+- Paint is clipped to the mask. Geometry moves only selected art and refuses visible pixels leaving the mask.
+  Include movement space. Growing can pick up nearby artwork, so subtract protected shapes and inspect first.
+- r.extract() returns an Image of selected artwork with transparent padding. {trim:true} removes padding.
+  r.paste(img,{x?,y?,rect?,flip?}) skips transparency. r.mask() gives a full-size white-on-transparent Image.
+  Reuse via r.select({mask:img}) on a same-size region. Mask and part images are snapshots.
+- await part() lists names. await part("cuff") loads an Image. await part("cuff",img) immediately writes
+  part-cuff.png in the allowed sprites folder, replacing any prior copy independently of apply/undo.
+  Names use 1-60 lowercase letters, digits, underscores or hyphens. For reusable functions see help("lib").`,
+
   palette: `Sprite palette, colour mode and quantize
 - s.palette() returns the sprite's palette as "#rrggbbaa", index 0 first. It is not the same as palette(name),
   which loads and saves named palettes in your workspace.
@@ -280,6 +311,57 @@ const TOPICS: Record<HelpTopic, string> = {
 - On a gray sprite, quantize first turns each palette colour into the gray Aseprite would store, and off
   reports those grays.`,
 
+  region: `Region: edit a local copy of one cel without sending pixel rows
+const r = (await sprite()).cel("skirt").region([8, 6, 64, 40])
+r.reshape({left: [[0,0],[39,-8]], right: [[0,0],[39,8]]})
+await r.inspect({compare:true, scale:4})
+return r.apply()
+- c.region([x,y,w,h]) or c.region("selection") takes a snapshot of a nonempty rectangle inside the cel.
+  r.x and r.y are its sprite origin. Inside r use local coordinates from (0,0) to (r.width-1,r.height-1).
+  Leave transparent margins for expansion. Isolate one part: all visible runs on each row share one span.
+- r.reshape({left?, right?, span?}) offsets the left and right bounds of the visible art at each row.
+  Default span "bounds" keeps a shared width so narrow tips stay narrow. Use "row" to move each row's own edges.
+  Each list holds [localRow, dx] pairs in strictly increasing rows. Positive moves right. Integer offsets
+  interpolate linearly and hold at both ends. An omitted side stays fixed. Blank rows stay blank.
+  Nearest-neighbour sampling preserves the palette. Narrowing can lose fine details.
+- r.shiftRows([[0,0],[12,3]]) moves both edges equally. r.shift(dx,dy) moves the whole region's content.
+  Moves that clip visible pixels or cross edges fail. Use a larger rectangle or smaller offsets.
+- r.deform({anchors:[{from:[5,2],to:[5,2]},{from:[7,9],to:[9,8]}],radius:12}) pins the first point
+  and moves the second. Use 1-64 distinct source and target points. The optional radius fades in pixels.
+  Use small displacements and inspect thin edges. Large moves can fold details or duplicate pixels.
+- r.select({polygon:[[3,1],[12,1],[6,14]]}) restricts edits. See help("masks") for wand, components,
+  expansion, extraction, paste and saving parts for later. r.clear(rect?) erases inside the active mask.
+- r.px(points), r.map(palette, rows, {x,y,flip}), r.recolor(mapping, {rect}), r.outline(color?, options)
+  use local coordinates. For details, r.read({rect, palette}) returns just that patch as palette + rows.
+  Dot and space in map skip pixels. Map a key to "#00000000" to erase. See help("maps").
+- await r.inspect({scale, background, grid, rulers}) renders this cel alone with local rulers if enabled.
+  compare:true places the original on the left and edit on the right. Add diff:true or issues:true for
+  review panels and counts. See help("review") for comparing frames, check(), repair() and diff().
+- r.pick(x,y) returns a hex colour. await r.inspect({rect:[2,3,8,4],rows:true}) includes a small read()
+  with the picture. Too many colours yields rowError and the image. r.patch({3:"a.b",6:"aa"},{x:2})
+  uses local row numbers and the last read palette. Supply {palette:{e:"#00000000"}} to add an eraser.
+- r.apply() stages changed pixels only and returns the count. Conflicting draft edits throw. Apply before
+  structural changes. Use s.view() after apply for the composite. Omit apply for a preview-only run.
+  Region handles last one program. For a later edit, run the short instructions again on a fresh region.`,
+
+  review: `Region review and repairs
+- r.diff() returns {pixels,added,erased,recolored,bounds,outside}. The reference is the original snapshot
+  or last apply. Use {frame:0,layer:"body"} for a different cel in the same sprite, or {composite:true,frame:0}
+  to compare the pending composite against a draft frame. outside counts changes beyond the current mask.
+- await r.inspect({compare:true,diff:true,mask:true,issues:true}) returns a single PNG and the requested
+  reports. Panel order: optional reference, edited image, optional diff (mint added, pink erased, amber
+  recolored, purple outside mask), optional white mask, optional issue markers (pink fixable, orange review).
+  rect crops the pictures and requested text rows. Reports cover the whole Region. Use composite:true to
+  preview in context without applying. frame and layer select the reference only. Pass checks in issues.
+- r.check({checks?,palette?,at?,composite?}) returns {total,counts,fixable,fixed,issues} with up to 50
+  {check,at,color?} entries. at:[[x,y],...] restricts locations. A mask restricts centres, not neighbours.
+  Checks are single-pixel hole, horizontal or vertical gap with matching neighbours, stray (isolated dot),
+  double (thin 2x2 same-colour stroke), semi-alpha and off-palette (supply palette). These are suggestions.
+- r.repair({checks:["hole","gap"],dry:true}) counts candidates. Omit dry to edit. Only hole, gap and stray
+  are repairable. A hole needs at least three matching sides. Stray erases isolated pixels, including glints.
+  Prefer specific locations, e.g. r.repair({checks:["hole"],at:[[12,6]]}). Composite checks never repair.
+  Confirm the result with inspect and stage it with r.apply().`,
+
   view: `View aids (grid, rulers, onion skin)
 - grid: true draws a 1-px line on every pixel boundary and a stronger line every 8 sprite pixels; grid: 16 sets
   that step. Lines darken light pixels and lighten dark ones, so they read on the checkerboard and on a dark
@@ -297,6 +379,9 @@ const TOPICS: Record<HelpTopic, string> = {
 // Most useful first; the agent reads this list in order.
 const TOPIC_ORDER: readonly HelpTopic[] = [
   "maps",
+  "region",
+  "masks",
+  "review",
   "animation",
   "layers",
   "critique",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Regions support masks, anchor deformation, sparse row patches, composite previews, frame differences and opt-in pixel repairs. Use `components()` to locate connected artwork and `part()` to reuse cutouts and masks across programs. See `help("masks")` and `help("review")`.
+- `cel.region(rect)` edits a local copy of part of a cel. Shift rows or reshape their edges with a few offsets, inspect a before/after view and apply only the changed pixels. See `help("region")`.
 - psychoscript `0.3.0` to `0.16.0`. A failed program's `error.message` now reads as Node prints an uncaught error: the error name, the message, and a stack such as `at paint (<library 'style'>:8:10)`. Stack lines name the saved library or the program line, not the line in the code the daemon joins.
 - `view()` preview aids: `grid` (pixel grid with a major line every 8 or N pixels, scale 4 and up), `rulers` (margins labelled in sprite coordinates, following `rect`) and `onion` (earlier and later frames as red and blue ghosts). See `help("view")`.
 - `layer(name, { blend })` sets a layer's blend mode (`"multiply"`, `"screen"` and Aseprite's other 17 modes). Views and exports draw blend modes as Aseprite does; before, they drew every layer as normal. Needs extension `0.4.0`.

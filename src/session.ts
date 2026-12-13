@@ -169,7 +169,7 @@ export interface SpriteDraft {
   readable: (layer: string, frame: number) => Uint8Array;
   writable: (layer: string, frame: number) => Uint8Array;
   bounds: (layer: string, frame: number) => R.Rect | null;
-  flatten: (frame: number) => R.Canvas;
+  flatten: (frame: number, patch?: LayerPatch) => R.Canvas;
   layer: (name: string, o?: LayerOptions) => void;
   setFrames: (count: number, duration?: unknown) => void;
   frame: (index: number, o?: FrameOptions) => void;
@@ -1528,16 +1528,39 @@ const visibleLayers = (d: DraftState): Layer[] => {
   return d.structure.layers.filter((l) => !l.group && shown(l.path));
 };
 
-const flattenDraft = (d: DraftState, frame: number): R.Canvas =>
-  composite(
-    visibleLayers(d).map((l) => ({
-      blend: l.blend,
-      data: readableOf(d, l.path, frame),
-      opacity: l.opacity,
-    })),
+interface LayerPatch {
+  layer: string;
+  x: number;
+  y: number;
+  pixels: R.Canvas;
+}
+
+/** Compose an optional uncommitted Region without writing it into a linked cel. */
+const flattenDraft = (
+  d: DraftState,
+  frame: number,
+  patch?: LayerPatch
+): R.Canvas => {
+  const path = patch && pixelLayerOf(d, patch.layer).path;
+  return composite(
+    visibleLayers(d).map((l) => {
+      let data = readableOf(d, l.path, frame);
+      if (patch && l.path === path) {
+        const { width, height, data: bytes } = patch.pixels;
+        data = new Uint8Array(data);
+        for (let y = 0; y < height; y += 1) {
+          data.set(
+            bytes.subarray(y * width * 4, (y + 1) * width * 4),
+            ((patch.y + y) * d.sprite.width + patch.x) * 4
+          );
+        }
+      }
+      return { blend: l.blend, data, opacity: l.opacity };
+    }),
     d.sprite.width,
     d.sprite.height
   );
+};
 
 export const createSpriteStore = ({
   link,
@@ -1884,7 +1907,7 @@ export const createSpriteStore = ({
       get durations() {
         return st.d.structure.durations;
       },
-      flatten: (frame) => flattenDraft(st.d, frame),
+      flatten: (frame, patch) => flattenDraft(st.d, frame, patch),
       frame: (index, o = {}) => {
         if (
           o.insert !== undefined ||

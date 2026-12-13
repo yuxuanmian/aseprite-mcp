@@ -1,0 +1,386 @@
+// Region pixels stay in the host. Only explicit read() or inspect({rows:true}) returns text rows.
+import { deform, shift } from "./deform.ts";
+import type { DeformOptions } from "./deform.ts";
+import {
+  boundsOf,
+  clone,
+  combineMask,
+  components,
+  growMask,
+  inside,
+  masked,
+  point,
+  selectMask,
+} from "./mask.ts";
+import type { Combine, ComponentOptions, Selection } from "./mask.ts";
+import type { ImageHandle } from "./program.ts";
+import * as R from "./raster.ts";
+import { diagnose, difference } from "./region-check.ts";
+import type { CheckOptions } from "./region-check.ts";
+
+interface Reference {
+  frame?: number;
+  layer?: string;
+  composite?: boolean;
+}
+export interface InspectOptions extends Reference, R.ReadOptions {
+  compare?: boolean;
+  diff?: boolean;
+  issues?: boolean | CheckOptions;
+  mask?: boolean;
+  rows?: boolean;
+  grid?: boolean | number;
+  rulers?: boolean;
+  scale?: number;
+  background?: string;
+}
+
+type Inspect = (
+  frames: R.Canvas[],
+  options: InspectOptions
+) => Promise<{ path: string; width: number; height: number }>;
+
+interface RegionSource {
+  read: (frame?: number, layer?: string) => R.Canvas;
+  write: () => R.Canvas;
+  inspect: Inspect;
+  reserve: (bytes: number) => void;
+  image: (cv: R.Canvas) => ImageHandle;
+  picture: (ref: { image: number }) => R.Canvas;
+  composite: (box: R.Rect, pixels?: R.Canvas, frame?: number) => R.Canvas;
+}
+
+/** Reject stale writes before touching the draft. Other edits, even inside the box, survive. */
+const applyChanges = (
+  source: RegionSource,
+  box: R.Rect,
+  base: R.Canvas,
+  edit: R.Canvas
+): number => {
+  const dest = source.read();
+  const [x, y, w, h] = inside(dest, box);
+  let count = 0;
+  for (let j = 0; j < h; j += 1) {
+    for (let i = 0; i < w; i += 1) {
+      const local = (j * w + i) * 4;
+      const before = R.keyAt(base.data, local);
+      const after = R.keyAt(edit.data, local);
+      if (before === after) {
+        continue;
+      }
+      const current = R.keyAt(dest.data, ((y + j) * dest.width + x + i) * 4);
+      if (current !== before && current !== after) {
+        throw new Error(
+          `region.apply: conflicting edit at (${x + i}, ${y + j}). Read a new region.`
+        );
+      }
+      if (current !== after) {
+        count += 1;
+      }
+    }
+  }
+  if (count) {
+    const { data, width } = source.write();
+    for (let j = 0; j < h; j += 1) {
+      for (let i = 0; i < w; i += 1) {
+        const local = (j * w + i) * 4;
+        if (R.keyAt(base.data, local) !== R.keyAt(edit.data, local)) {
+          data.set(
+            edit.data.subarray(local, local + 4),
+            ((y + j) * width + x + i) * 4
+          );
+        }
+      }
+    }
+  }
+  base.data.set(edit.data);
+  return count;
+};
+
+const drawMap = (
+  cv: R.Canvas,
+  palette: R.Palette,
+  rows: string[],
+  options: R.MapOptions = {}
+) => {
+  if (!Array.isArray(rows) || rows.some((row) => typeof row !== "string")) {
+    throw new Error("region.map: expected an array of strings.");
+  }
+  let columns = 0;
+  for (const row of rows) {
+    columns = Math.max(columns, [...row].length);
+  }
+  if (!columns) {
+    return 0;
+  }
+  inside(cv, [options.x ?? 0, options.y ?? 0, columns, rows.length]);
+  return R.map(cv, palette, rows, options);
+};
+
+// Paint operations are clipped to the mask. Geometry sees selected pixels only.
+// Refuse a move out of the mask rather than erasing pixels that hit its edge.
+const paint = (
+  cv: R.Canvas,
+  mask: Uint8Array | null,
+  op: (c: R.Canvas) => number,
+  geometry = false
+) => {
+  if (!mask) {
+    return op(cv);
+  }
+  const next = geometry ? masked(cv, mask) : clone(cv);
+  op(next);
+  let count = 0;
+  for (let p = 0; p < mask.length; p += 1) {
+    const i = p * 4;
+    if (!mask[p]) {
+      if (geometry && next.data[i + 3]) {
+        throw new Error(
+          "Pixels would leave the mask. Grow the selection or reduce movement."
+        );
+      }
+      next.data.set(cv.data.subarray(i, i + 4), i);
+    } else if (R.keyAt(next.data, i) !== R.keyAt(cv.data, i)) {
+      count += 1;
+    }
+  }
+  cv.data = next.data;
+  return count;
+};
+
+const paste = (
+  cv: R.Canvas,
+  part: R.Canvas,
+  options: R.MapOptions & R.RectOptions
+) => {
+  const { x = 0, y = 0, flip, rect } = options;
+  const cropped = rect ? R.crop(part, inside(part, rect)) : part;
+  inside(cv, [x, y, cropped.width, cropped.height]);
+  const src = flip ? R.transform(cropped, { flip }) : cropped;
+  let count = 0;
+  for (let j = 0; j < src.height; j += 1) {
+    for (let i = 0; i < src.width; i += 1) {
+      const offset = (j * src.width + i) * 4;
+      const k = ((j + y) * cv.width + i + x) * 4;
+      if (
+        src.data[offset + 3] &&
+        R.keyAt(src.data, offset) !== R.keyAt(cv.data, k)
+      ) {
+        cv.data.set(src.data.subarray(offset, offset + 4), k);
+        count += 1;
+      }
+    }
+  }
+  return count;
+};
+
+const regionViews = (
+  source: RegionSource,
+  box: R.Rect,
+  base: R.Canvas,
+  edit: R.Canvas,
+  getMask: () => Uint8Array | null
+) => {
+  const current = (o: Reference) =>
+    o.composite ? source.composite(box, edit) : edit;
+  const reference = (o: Reference) => {
+    if (o.composite) {
+      if (o.layer !== undefined) {
+        throw new Error("A composite reference takes a frame only.");
+      }
+      return source.composite(
+        box,
+        o.frame === undefined ? base : undefined,
+        o.frame
+      );
+    }
+    return o.frame === undefined && o.layer === undefined
+      ? base
+      : R.crop(source.read(o.frame, o.layer), box);
+  };
+  let last: R.Palette = {};
+  const read = (o: R.ReadOptions = {}) => {
+    let result: R.PixelRows;
+    try {
+      result = R.read(edit, { ...o, palette: o.palette ?? last });
+    } catch (error) {
+      if (
+        !(error instanceof R.PaletteOverflowError) ||
+        o.palette !== undefined
+      ) {
+        throw error;
+      }
+      // Palette hints from earlier crops must not crowd out a different detail.
+      result = R.read(edit, o);
+      last = {};
+    }
+    last = { ...(o.palette ?? last), ...result.palette };
+    return result;
+  };
+  const inspectRows = (o: InspectOptions, rect?: R.Rect) => {
+    if (!o.rows) {
+      return;
+    }
+    if (o.composite) {
+      throw new Error(
+        "inspect: read rows from the individual layer, not a composite."
+      );
+    }
+    try {
+      return read({ palette: o.palette, rect });
+    } catch (error) {
+      if (error instanceof R.PaletteOverflowError) {
+        return { rowError: error.message };
+      }
+      throw error;
+    }
+  };
+  const inspect = async (o: InspectOptions = {}) => {
+    const mask = getMask();
+    const cv = current(o);
+    const frames: R.Canvas[] = [];
+    const before = o.compare || o.diff ? reference(o) : base;
+    if (o.compare) {
+      frames.push(before);
+    }
+    frames.push(cv);
+    const overlay = o.diff ? R.blank(cv.width, cv.height) : null;
+    const diff = overlay ? difference(before, cv, mask, overlay) : undefined;
+    if (overlay) {
+      frames.push(overlay);
+    }
+    if (o.mask) {
+      frames.push(masked(edit, mask, true));
+    }
+    const marked = o.issues ? clone(cv) : null;
+    const issues = marked
+      ? diagnose(
+          cv,
+          mask,
+          typeof o.issues === "object" ? o.issues : {},
+          false,
+          marked
+        )
+      : undefined;
+    if (marked) {
+      frames.push(marked);
+    }
+    const crop = o.rect === undefined ? undefined : inside(edit, o.rect);
+    const rows = inspectRows(o, crop);
+    const view = await source.inspect(
+      crop ? frames.map((f) => R.crop(f, crop)) : frames,
+      o
+    );
+    return {
+      ...view,
+      rect: crop ?? [0, 0, edit.width, edit.height],
+      ...(diff && { diff }),
+      ...(issues && { issues }),
+      ...rows,
+    };
+  };
+  const patch = (
+    rows: Record<string, string>,
+    o: { x?: number; palette?: R.Palette } = {}
+  ) => {
+    const pal = { ...last, ...o.palette };
+    const next = clone(edit);
+    const count = paint(next, getMask(), (c) => {
+      let changed = 0;
+      for (const [index, row] of Object.entries(rows)) {
+        if (!/^(?:0|[1-9]\d*)$/u.test(index)) {
+          throw new Error("patch: use local row numbers as keys.");
+        }
+        changed += drawMap(c, pal, [row], { x: o.x, y: Number(index) });
+      }
+      return changed;
+    });
+    edit.data = next.data;
+    return count;
+  };
+  return {
+    check: (o: CheckOptions = {}) => diagnose(current(o), getMask(), o),
+    diff: (o: Reference = {}) =>
+      difference(reference(o), current(o), getMask()),
+    inspect,
+    patch,
+    read,
+    repair: (o: CheckOptions) => diagnose(edit, getMask(), o, true),
+  };
+};
+
+export const createRegion = (source: RegionSource, rect: R.Rect) => {
+  const canvas = source.read();
+  const box = inside(canvas, rect);
+  const [x, y, width, height] = box;
+  source.reserve(width * height * 9);
+  const base = R.crop(canvas, box);
+  const edit = clone(base);
+  let mask: Uint8Array | null = null;
+  const set = (next: Uint8Array) => {
+    mask = next;
+    let pixels = 0;
+    for (const v of next) {
+      pixels += v;
+    }
+    return pixels;
+  };
+  const extract = (stencil: boolean, trim = false) => {
+    const area = trim ? boundsOf(edit, mask) : box;
+    if (!area) {
+      throw new Error("extract: no visible pixels to trim.");
+    }
+    source.reserve(area[2] * area[3] * 4);
+    const part = masked(edit, mask, stencil);
+    return source.image(trim ? R.crop(part, area) : part);
+  };
+  const draw = (op: (cv: R.Canvas) => number) => paint(edit, mask, op);
+  const move = (op: (cv: R.Canvas) => number) => paint(edit, mask, op, true);
+  return {
+    ...regionViews(source, box, base, edit, () => mask),
+    apply: () => applyChanges(source, box, base, edit),
+    bounds: () => boundsOf(edit, mask),
+    clear: (area?: R.Rect) => draw((c) => R.clear(c, area)),
+    components: (o?: ComponentOptions) => components(edit, o, mask),
+    deform: (options: DeformOptions) => move((c) => deform(c, options)),
+    deselect: () => {
+      mask = null;
+    },
+    extract: (o?: { trim?: boolean }) => extract(false, o?.trim),
+    grow: (n = 1) => set(growMask(edit, mask, n, false)),
+    height,
+    invert: () =>
+      set(mask ? mask.map((a) => 1 - a) : new Uint8Array(width * height)),
+    map: (palette: R.Palette, rows: string[], options?: R.MapOptions) =>
+      draw((c) => drawMap(c, palette, rows, options)),
+    mask: () => extract(true),
+    outline: (color?: string, options?: R.OutlineOptions) =>
+      draw((c) => R.outline(c, color, options)),
+    paste: (
+      ref: { image: number },
+      options: R.MapOptions & R.RectOptions = {}
+    ) => draw((c) => paste(c, source.picture(ref), options)),
+    pick: (col: number, row: number) =>
+      R.keyHex(R.keyAt(edit.data, point(edit, [col, row]) * 4)),
+    px: (points: R.Point[]) => {
+      for (const [col, row] of points) {
+        inside(edit, [col, row, 1, 1]);
+      }
+      return draw((c) => R.px(c, points));
+    },
+    recolor: (mapping: Record<string, string>, options?: R.RectOptions) =>
+      draw((c) => R.recolor(c, mapping, options)),
+    reshape: (options: R.ReshapeOptions) => move((c) => R.reshape(c, options)),
+    select: (spec: Selection, mode: Combine = "replace") =>
+      set(combineMask(mask, selectMask(edit, spec, source.picture), mode)),
+    shift: (dx: number, dy: number) => move((c) => shift(c, dx, dy)),
+    shiftRows: (points: R.RowOffsets) =>
+      move((c) => R.reshape(c, { left: points, right: points, span: "row" })),
+    shrink: (n = 1) => set(growMask(edit, mask, n, true)),
+    width,
+    x,
+    y,
+  };
+};
+
+export type RegionHandle = ReturnType<typeof createRegion>;

@@ -10,6 +10,12 @@ Aseprite MCP lets an AI agent edit pixel art live in a running Aseprite instance
 
 **Cel**: One layer's full-canvas pixel buffer on a single 0-based frame; linked cels share one buffer across frames. _Avoid_: Frame image, tile
 
+**Region**: A temporary rectangular copy of one cel, addressed in local coordinates. A program can inspect, reshape and apply its pixel changes to the draft. A Region exists only during that program.
+
+**Mask**: A local pixel selection that limits edits to a Region. It is independent of Aseprite's selection. A saved mask uses white for selected pixels and transparency for the rest.
+
+**Part**: A named PNG cutout or mask in the Workspace sprites folder, reusable across programs and frames.
+
 **Slice**: A named rectangle on a sprite (Aseprite slice) with an optional 9-patch center, pivot, color and user data; here sprite-level, with one key at frame 0. _Avoid_: Region, hotspot, hitbox (as the general term)
 
 **Sprite Session**: The host-side mirror of open sprites during a program run that tracks local edits, diffs, compare-and-swap commits, conflict merges, and artist changes over a Link. _Avoid_: Draft manager, sync service

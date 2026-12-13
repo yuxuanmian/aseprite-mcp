@@ -8,7 +8,7 @@ import { Runtime } from "psychoscript";
 import type { Diagnostic } from "psychoscript";
 
 import { messageOf, wholeNumber } from "./check.ts";
-import { decodePng } from "./codecs.ts";
+import { decodePng, encodePng } from "./codecs.ts";
 import { ramp } from "./color.ts";
 import type { Workspace } from "./files.ts";
 import { help } from "./help.ts";
@@ -17,7 +17,11 @@ import type { MappedError, Prepared } from "./library.ts";
 import type { Link } from "./link.ts";
 import { lint } from "./lint.ts";
 import type { LintOptions, LintResult } from "./lint.ts";
+import { components, inside } from "./mask.ts";
+import type { ComponentOptions } from "./mask.ts";
 import * as R from "./raster.ts";
+import { createRegion } from "./region.ts";
+import type { RegionHandle } from "./region.ts";
 import type { OnionGhosts } from "./render.ts";
 import { buildSpriteExport, renderSpriteView } from "./render.ts";
 import { createSpriteStore } from "./session.ts";
@@ -74,6 +78,7 @@ export interface ImageHandle {
   width: number;
   height: number;
   colors: (max?: number) => string[];
+  components: (options?: ComponentOptions) => ReturnType<typeof components>;
   downscale: (factor: number) => ImageHandle;
   read: (o?: R.ReadOptions) => R.PixelRows;
 }
@@ -130,6 +135,7 @@ export interface CelHandle {
   px: (points: R.Point[]) => number;
   bounds: () => R.Rect | null;
   read: (o?: WithRect<R.ReadOptions>) => R.PixelRows;
+  region: (rect: RectArg) => RegionHandle;
   recolor: (
     mapping: Record<string, string>,
     o?: WithRect<R.RectOptions>
@@ -211,6 +217,11 @@ interface Run {
   /** Pictures loaded by image() in this run, indexed by ImageHandle.image. */
   loaded: R.Canvas[];
   images: string[];
+  regionBytesLeft: number;
+  saveView: (
+    name: string,
+    out: ReturnType<typeof renderSpriteView>
+  ) => Promise<ViewResult>;
   /** "map on \"body\"@0" -> opaque pixels dropped outside the canvas and the canvas size then. */
   clips: Map<string, { pixels: number; size: string }>;
   /** Libraries prepended to this run's program. */
@@ -340,6 +351,26 @@ const checkMap: (
   }
 };
 
+const imageHandle = (run: Run, picture: R.Canvas): ImageHandle => {
+  run.loaded.push(picture);
+  return {
+    colors: (max) => R.colors(picture, max),
+    components: (options) => components(picture, options),
+    downscale: (factor) => imageHandle(run, R.downscale(picture, factor)),
+    height: picture.height,
+    image: run.loaded.length - 1,
+    read: (o) => R.read(picture, o),
+    width: picture.width,
+  };
+};
+
+const loadedImage = (run: Run, ref: { image: number }): R.Canvas => {
+  if (!Number.isInteger(ref?.image) || !run.loaded[ref.image]) {
+    throw new Error("Expected an image from this program.");
+  }
+  return run.loaded[ref.image];
+};
+
 const celHandle = (
   run: Run,
   draft: SpriteDraft,
@@ -353,7 +384,7 @@ const celHandle = (
     width: draft.width,
   });
   const cv = () => canvas(draft.writable(layer, frame));
-  const ro = () => canvas(draft.readable(layer, frame));
+  const ro = (f = frame, path = layer) => canvas(draft.readable(path, f));
   const draw = (method: string, fn: (c: R.Canvas) => number): number => {
     const c = cv();
     const n = fn(c);
@@ -423,6 +454,42 @@ const celHandle = (
       R.recolor(cv(), mapping, { ...o, rect: rectIn(draft, o) }),
     rect: (r, color, o) =>
       draw("rect", (c) => R.rect(c, rectOf(draft, r), color, o)),
+    region: (r) =>
+      createRegion(
+        {
+          composite: (box, pixels, f = frame) => {
+            inside(ro(f), box);
+            const patch = pixels
+              ? { layer, pixels, x: box[0], y: box[1] }
+              : undefined;
+            return R.crop(draft.flatten(f, patch), box);
+          },
+          image: (picture) => imageHandle(run, picture),
+          inspect: (frames, o) =>
+            run.saveView(
+              draft.name,
+              renderSpriteView(frames, {
+                background: o.background,
+                grid: gridOption(o.grid),
+                origin: o.rect ? [o.rect[0], o.rect[1]] : [0, 0],
+                rulers: o.rulers === true,
+                scale: o.scale,
+              })
+            ),
+          picture: (ref) => loadedImage(run, ref),
+          read: ro,
+          reserve: (bytes) => {
+            if (bytes > run.regionBytesLeft) {
+              throw new Error(
+                "region: this program exceeds the region memory limit. Use smaller regions or split the work."
+              );
+            }
+            run.regionBytesLeft -= bytes;
+          },
+          write: cv,
+        },
+        rectOf(draft, r)
+      ),
     shift: (dx, dy, o) =>
       draw("shift", (c) =>
         R.shift(c, dx, dy, { ...o, rect: rectIn(draft, o) })
@@ -431,16 +498,38 @@ const celHandle = (
   };
 };
 
-const imageHandle = (run: Run, picture: R.Canvas): ImageHandle => {
-  run.loaded.push(picture);
-  return {
-    colors: (max) => R.colors(picture, max),
-    downscale: (factor) => imageHandle(run, R.downscale(picture, factor)),
-    height: picture.height,
-    image: run.loaded.length - 1,
-    read: (o) => R.read(picture, o),
-    width: picture.width,
-  };
+const view = (
+  run: Run,
+  draft: SpriteDraft,
+  o: ViewOptions = {}
+): Promise<ViewResult> => {
+  const n = draft.frames();
+  const frames =
+    o.frame === "all" ? Array.from({ length: n }, (_, f) => f) : [o.frame ?? 0];
+  for (const f of frames) {
+    if (!Number.isInteger(f) || f < 0 || f >= n) {
+      throw new Error(
+        `view: frame ${f} does not exist; the sprite has ${n} frame(s) (0-${n - 1}) or use "all".`
+      );
+    }
+  }
+  const r = o.rect === undefined ? null : rectOf(draft, o.rect);
+  const picture = (f: number) =>
+    r ? R.crop(draft.flatten(f), r) : draft.flatten(f);
+  const ghosts =
+    o.onion === undefined || o.frame === "all"
+      ? undefined
+      : onionGhosts(frames[0], n, o.onion, picture);
+  const out = renderSpriteView(frames.map(picture), {
+    background: o.background,
+    critique: o.critique,
+    ghosts,
+    grid: gridOption(o.grid),
+    origin: r ? [r[0], r[1]] : [0, 0],
+    rulers: o.rulers === true,
+    scale: o.scale,
+  });
+  return run.saveView(draft.name, out);
 };
 
 export const createRuntime = ({
@@ -455,44 +544,6 @@ export const createRuntime = ({
 } => {
   const lim: Limits = { ...DEFAULT_LIMITS, ...limits };
   const store = createSpriteStore({ draftBytes: lim.draftBytes, link });
-
-  const view = async (
-    run: Run,
-    draft: SpriteDraft,
-    o: ViewOptions = {}
-  ): Promise<ViewResult> => {
-    const n = draft.frames();
-    const frames =
-      o.frame === "all"
-        ? Array.from({ length: n }, (_, f) => f)
-        : [o.frame ?? 0];
-    for (const f of frames) {
-      if (!Number.isInteger(f) || f < 0 || f >= n) {
-        throw new Error(
-          `view: frame ${f} does not exist; the sprite has ${n} frame(s) (0-${n - 1}) or use "all".`
-        );
-      }
-    }
-    const r = o.rect === undefined ? null : rectOf(draft, o.rect);
-    const picture = (f: number) =>
-      r ? R.crop(draft.flatten(f), r) : draft.flatten(f);
-    const ghosts =
-      o.onion === undefined || o.frame === "all"
-        ? undefined
-        : onionGhosts(frames[0], n, o.onion, picture);
-    const out = renderSpriteView(frames.map(picture), {
-      background: o.background,
-      critique: o.critique,
-      ghosts,
-      grid: gridOption(o.grid),
-      origin: r ? [r[0], r[1]] : [0, 0],
-      rulers: o.rulers === true,
-      scale: o.scale,
-    });
-    const path = await workspace.saveView(draft.name, out.png);
-    run.images.push(path);
-    return { height: out.height, path, width: out.width };
-  };
 
   /** Writes <name>.png + <name>.json (the sheet) and/or <name>.gif, only after every part encoded. */
   const exportSprite = async (
@@ -694,6 +745,17 @@ export const createRuntime = ({
       colors === undefined
         ? workspace.loadPalette(name)
         : workspace.savePalette(name, colors),
+    async part(name?: string, ref?: { image: number }) {
+      if (name === undefined) {
+        return workspace.listParts();
+      }
+      if (ref === undefined) {
+        return imageHandle(run, decodePng(await workspace.loadPart(name)));
+      }
+      const cv = loadedImage(run, ref);
+      await workspace.savePart(name, encodePng(cv.width, cv.height, cv.data));
+      return name;
+    },
     ramp: (base: string, keys: string, o?: { hueShift?: number }) =>
       ramp(base, keys, o),
     async sprite(o: SpriteOptions = {}): Promise<SpriteHandle> {
@@ -740,6 +802,12 @@ export const createRuntime = ({
       images: [],
       libraries: new Set(),
       loaded: [],
+      regionBytesLeft: lim.draftBytes,
+      saveView: async (name, out) => {
+        const path = await workspace.saveView(name, out.png);
+        run.images.push(path);
+        return { height: out.height, path, width: out.width };
+      },
       session: store.openSession(),
     };
     const done = <E extends object>(e: E) => ({ ...e, ms: Date.now() - t0 });

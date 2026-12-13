@@ -215,6 +215,7 @@ Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
 image(path): Promise<Image>
+part(name?, image?): Promise<Image | string | string[]>
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>
 palette(name, colors?): Promise<Record<string, string>>
 lib(name?, code?): Promise<string[] | string>
@@ -226,14 +227,15 @@ help(topic?): string
 - `ramp` makes OKLCH shades, dark to light, one per key.
 - `palette` loads a named palette, or saves it when you pass colors.
 - `image` loads a PNG as pixels. See [Sprite sheets, GIFs and reference images](#sprite-sheets-gifs-and-reference-images).
+- `part()` lists saved cutouts and masks. `await part("hem", image)` saves one immediately to `part-hem.png` in the allowed sprites folder and replaces any previous copy. `await part("hem")` loads an Image. Use names of 1–60 lowercase ASCII letters, digits, hyphens or underscores.
 - `lib` saves, reads or lists helper code. See [Saved helper code](#saved-helper-code).
-- `help` has the topics `maps`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
+- `help` has the topics `maps`, `region`, `masks`, `review`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
 
 A `Sprite` has `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
 
 `layer(name, { blend })` sets a layer's blend mode: one of Aseprite's modes in lowercase, such as `"multiply"`, `"screen"`, `"overlay"` or `"color_dodge"` (all 19 are in `help("layers")`). Views and exports draw each mode with Aseprite's own formulas. It needs extension `0.4.0`.
 
-A `Cel` has `map`, `px`, `line`, `rect`, `ellipse`, `fill`, `outline`, `shift`, `copy`, `dither`, `recolor`, `clear`, `read` and `bounds`. Drawing methods return the number of pixels changed. `bounds()` returns `[x, y, w, h]` of the non-transparent pixels, or `null` for an empty cel.
+A `Cel` has `region`, `map`, `px`, `line`, `rect`, `ellipse`, `fill`, `outline`, `shift`, `copy`, `dither`, `recolor`, `clear`, `read` and `bounds`. Drawing methods return the number of pixels changed. `bounds()` returns `[x, y, w, h]` of the non-transparent pixels, or `null` for an empty cel.
 
 - `copy(from, { rect, x, y, flip, rotate, scale })` cuts `rect` from the source, then flips it, rotates it clockwise by 90, 180 or 270 degrees, and scales it up by a whole number with nearest neighbour. `(x, y)` is the top-left corner of the result and defaults to the corner of `rect`. A 90 or 270 rotation swaps width and height.
 - `dither(rect, colorA, colorB, { ratio, gradient, pattern })` fills `rect` with an ordered-dither mix. `ratio` is the share of `colorB` (default 0.5). `gradient: "h"` or `"v"` ramps from `colorA` to `colorB` instead. `pattern` is `bayer4` (default), `bayer2`, `bayer8` or `checker`. The pattern follows canvas coordinates, so neighbouring dithered rects tile without a seam.
@@ -265,6 +267,71 @@ Rules:
 - Groups, layer moves and `frame()` with `insert`, `remove` or `moveTo` need extension 0.4.0 or later.
 - `s.slice("button", { bounds: [0, 0, 16, 8], center: [3, 3, 10, 2], pivot: [8, 8] })` creates or changes an Aseprite slice. `center` (the 9-patch center) and `pivot` are relative to `bounds`, and `center` must fit inside it. Other options are `color`, `data`, `rename` and `remove: true`; `null` clears `center`, `pivot`, `color` or `data`. `s.slices()` lists `{ name, bounds, center?, pivot?, color?, data? }`. Slices are sprite-level: one key at frame 0. `s.slices()` keeps Aseprite's order, where a new slice comes first until the file is saved and reopened. Both need extension 0.4.0 or later.
 - `s.tag(name, from, to, { direction })` takes `"forward"`, `"reverse"`, `"pingpong"` or `"pingpong_reverse"`. `"pingpong_reverse"` needs extension 0.4.0 or later.
+
+### Editing a Region
+
+Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.
+
+```js
+const s = await sprite();
+const r = s.cel("skirt").region([8, 6, 64, 40]);
+r.reshape({
+  left: [
+    [0, 0],
+    [39, -8],
+  ],
+  right: [
+    [0, 0],
+    [39, 8],
+  ],
+});
+await r.inspect({ compare: true, scale: 4 });
+return r.apply();
+```
+
+- `c.region([x, y, w, h])` or `c.region("selection")` copies a rectangle inside the cel. The origin is `r.x, r.y` in the sprite. Edits use local coordinates starting at zero.
+- `reshape` takes increasing `[row, dx]` anchors per edge. Offsets interpolate between anchors and stay constant beyond them. By default all rows use the same left and right bounds of the visible art, so narrow tips keep their proportions. Use `span: "row"` to move each row's own outermost pixels. Isolate the part on its own layer or in a tight rectangle. Nearest-neighbour sampling keeps existing colors but shrinking can remove details.
+- `r.shiftRows([[0, 0], [39, 4]])` shifts each row as a unit. `r.shift(dx, dy)` moves the whole part. The operation fails if the edges cross or visible pixels would leave the Region.
+- Touch up a detail with `r.px`, `r.map`, `r.recolor` or `r.outline`. Only `r.read({ rect, palette })` returns pixel rows. See `help("region")`.
+- For a preview, omit `apply()`. The comparison shows the source and edited Region side by side. Run the short program again with `apply()` to stage the changed pixels. Conflicting draft edits raise an error. A Region lasts one program. Apply before changing the sprite structure. To see all layers together, use `s.view()` after applying.
+
+### Masks, anchor edits and review
+
+Use `img.components({ minPixels: 12 })` on a reference image or `r.components()` on a Region to find four-connected artwork. Each item gives `bounds`, a visible `seed` and a pixel count. Set `rect` to search a smaller area. The largest 32 matches are returned by default. The total counts all matches.
+
+For example, select a part by a point inside it, leave room for movement and protect the upper rows. Save the mask once and store the motion as a reusable function.
+
+```js
+const r = (await sprite()).cel("cloth").region([10, 20, 48, 32]);
+r.select({ connected: [20, 18] });
+r.grow(5);
+r.select({ rect: [0, 0, 48, 6] }, "subtract");
+await r.inspect({ mask: true });
+await part("cloth-mask", r.mask());
+await lib(
+  "cloth",
+  `function bend(r, dx) {
+  r.deform({anchors:[{from:[20,8],to:[20,8]},{from:[20,22],to:[20+dx,22]}],radius:14})
+}`
+);
+```
+
+In a later program, reuse the mask on another frame. The mask must have the same dimensions as the Region.
+
+```js
+use("cloth");
+const r = (await sprite()).cel("cloth", 1).region([10, 20, 48, 32]);
+r.select({ mask: await part("cloth-mask") });
+bend(r, 3);
+return await r.inspect({ compare: true, diff: true, issues: true });
+```
+
+- `select` accepts a rectangle, polygon, colors, alpha range, wand seed, connected seed, nontransparent pixels or a mask. Combine selections with `"add"`, `"subtract"` or `"intersect"`. Use `grow`, `shrink`, `invert` or `deselect` to refine or remove a mask. Paint stays inside it. Geometry refuses to move visible art beyond it. See `help("masks")`.
+- `r.bounds()` gives the selected artwork's local rectangle. `r.extract({ trim: true })` returns a cropped Image. Omit `trim` to keep the original alignment. `r.paste(img, { rect, x, y, flip })` skips transparent pixels.
+- `r.deform` uses inverse distance weighting and nearest-neighbour sampling. Identical source and destination points pin details. Add a radius in pixels to limit the influence. Large displacements can duplicate or fold details. Check the result before applying.
+- `r.pick(x, y)` returns one color. `await r.inspect({ rect: [0, 0, 8, 8], rows: true })` returns a view and a small pixel map when it fits. `r.patch({ 4: "a..a" }, { x: 2 })` changes local row 4 using the last read palette. A dot skips a pixel. Pass a palette with a transparent key to erase.
+- `r.diff({ frame: 0 })` compares against another frame. `r.check()` reports suspect pixels without changing them. `r.inspect({ composite: true, compare: true, diff: true, issues: true })` shows the reference, draft composite, difference and marked issues. Mint indicates additions, pink erasures, amber color changes and purple changes outside the mask.
+- `r.repair({ checks: ["hole"], at: [[5, 9]], dry: true })` checks whether the specified pixel can be filled from three or more matching neighbors. Omit `dry` to edit. The other repair options are `gap` and `stray`. Check intentional highlights before removing isolated pixels. Use `r.apply()` to stage pixel edits. Part and Library saves persist independently of sprite undo. See `help("review")`.
 
 ### Palette, color mode and quantize
 

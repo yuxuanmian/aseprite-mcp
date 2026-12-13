@@ -15,6 +15,7 @@ use(name): void  // top-level use("style") loads a saved library
 help(topic?): string  // paint, space, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
+  anchor(name, point?); transformGroup(layers,o); tween(o); motionCheck(o?) // help("motion")
   analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
   layers(): string[]  // bottom to top; "group/child"
   frames(): number; selection(): Rect | null
@@ -59,18 +60,16 @@ Rules:
 - Commit entries report merged and lost. Concurrent artist edits win on overlapping pixels.
 
 Example:
-const s = await sprite({ new: [32, 32] })
-const P = { k: "#1a1c2c", ...ramp("#b13e53", "rst") }
-const c = s.cel("Layer 1")
-c.ellipse([8, 8, 16, 16], P.s, { fill: true })
-c.map(P, ["..tt", ".tsst"], { x: 12, y: 10 })
-c.outline()
-return await s.view({ critique: true })`;
+const r=(await sprite()).cel("cloth").region("bounds",6)
+r.shiftRows([[0,0],[8,3]])
+await r.inspect({compare:true})
+return r.apply()`;
 
 type HelpTopic =
   | "space"
   | "paint"
   | "drafts"
+  | "motion"
   | "animation"
   | "conflicts"
   | "critique"
@@ -294,6 +293,24 @@ await part("cuff-mask",r.mask())
 - await part() lists names. await part("cuff") loads an Image. await part("cuff",img) immediately writes
   part-cuff.png in the allowed sprites folder, replacing any prior copy independently of apply/undo.
   Names use 1-60 lowercase letters, digits, underscores or hyphens. For reusable functions see help("lib").`,
+  motion: `Linked motion across separate layers
+s.anchor("shoulder",[14,12]) // sprite coordinates. Pass no point to read, null to remove.
+s.transformGroup(["arm","sleeve"],{frame:0,pivot:"shoulder",rotate:-12})
+s.setFrames(7)
+s.tween({layers:["arm","sleeve"], pivot:"shoulder",easing:"easeInOut",
+  keyframes:[{frame:0},{frame:3,dx:1,rotate:9},{frame:6}]})
+return s.motionCheck({loop:true,fixed:["head"],joints:[["arm","sleeve"]]})
+- Anchors persist as 1x1 @anchor/name slices and participate in slice exports and undo.
+  transformGroup takes full pixel layer paths and Region transform options in sprite coordinates.
+  A pivot may be a point or an anchor name. Default canvas center. Linked target cels are refused.
+- tween overwrites the specified layers on existing frames from the first through last key inclusive.
+  Each pose samples source (defaults to first output frame) once. Set frames:[first,last] to restrict
+  output within keys. Each key has absolute frame, dx/dy/rotate (default 0), scale (1 or [sx,sy]).
+  Linear or easeInOut interpolation. Only translation rounds to whole pixels before rasterization.
+- motionCheck({frames,layers,fixed,joints,loop,maxLoopPixels,maxStep,maxPixelDelta}) reports up to
+  100 suggestions. Defaults: all frames and pixel layers. Flags new colors since the first frame,
+  centroid jumps over 4px, pixel-count changes over max(2,20%), movement in fixed layers and
+  detached layer pairs (no 8-neighbor contact). loop checks first/last differences, maxLoopPixels=0.`,
   paint: `Region drawing in local coordinates
 r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})
 - M moves, L lines, Q control + end, C two controls + end, Z closes. Place all points and the square
@@ -426,6 +443,7 @@ const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
 // Most useful first; the agent reads this list in order.
 const TOPIC_ORDER: readonly HelpTopic[] = [
   "maps",
+  "motion",
   "drafts",
   "paint",
   "space",

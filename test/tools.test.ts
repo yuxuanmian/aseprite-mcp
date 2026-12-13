@@ -199,3 +199,58 @@ test("variants and named drafts isolate edits, respect masks, detect conflicts a
   generation += 1;
   await rejects('return await draft("方案0")', /expired/u);
 });
+
+test("named pivots and independent poses survive a commit and keep stationary layers intact", async (t) => {
+  const { run } = await setup(t);
+  await run(`${setupArt}
+ c.px([[11,10,"#fff"]])
+ s.layer("edge")
+ s.cel("edge").px([[12,10,"#f00"]])
+ s.layer("face")
+ s.cel("face").px([[4,5,"#aaa"]])
+ s.anchor("肩",[10,10])
+ s.setFrames(5)`);
+  const res = await run(`const s=await sprite()
+ const layers=["Layer 1","edge"]
+ const change=s.tween({layers,pivot:"肩",easing:"easeInOut",keyframes:[{frame:0},{frame:2,rotate:90},{frame:4}]})
+ const report=s.motionCheck({loop:true,fixed:["face"],joints:[layers]})
+ return [s.anchor("肩"),s.cel("edge",2).bounds(),s.cel("edge",4).bounds(),report.total,change.cels>0]
+ `);
+  assert.deepEqual(res.value, [
+    [10, 10],
+    [10, 12, 1, 1],
+    [12, 10, 1, 1],
+    0,
+    true,
+  ]);
+  const group = await run(`const s=await sprite()
+ s.transformGroup(["Layer 1","edge"],{pivot:"肩",rotate:-90})
+ s.cel("edge",4).px([[19,18,"#0ff"]])
+ s.cel("face",2).shift(6,0)
+ s.cel("edge",2).shift(5,0)
+ const report=s.motionCheck({loop:true,maxPixelDelta:0,fixed:["face"],joints:[["Layer 1","edge"]]})
+ return [s.cel("edge").bounds(),s.cel("Layer 1").bounds(),Array.from(new Set(report.issues.map(a=>a.check))).sort()]`);
+  assert.deepEqual(group.value, [
+    [10, 8, 1, 1],
+    [10, 9, 1, 1],
+    ["detached", "fixed", "jump", "loop", "new-colors", "pixel-count"],
+  ]);
+});
+test("failed multi-layer movement is atomic even when caught and linked targets are refused", async (t) => {
+  const { run, rejects, link } = await setup(t);
+  const start = await run(`${setupArt}c.px([[2,2,"#fff"]])
+ s.layer("other")
+ s.cel("other").px([[19,0,"#fff"]])
+ s.setFrames(2);return s.id`);
+  const out = await run(`const s=await sprite()
+ try{s.transformGroup(["Layer 1","other"],{translate:[1,0]})}catch(e){return s.cel("Layer 1").bounds()}`);
+  assert.deepEqual(out.value, [2, 2, 1, 1]);
+  assert.deepEqual(out.commit, []);
+  const st = link.sprite(start.value as number).state;
+  st.links.set("Layer 1@0", 0);
+  st.links.set("Layer 1@1", 0);
+  await rejects(
+    'const s=await sprite();s.tween({layers:["Layer 1"],keyframes:[{frame:0},{frame:1,dx:2}]})',
+    /linked/u
+  );
+});

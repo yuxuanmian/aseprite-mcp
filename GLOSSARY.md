@@ -18,6 +18,8 @@ Aseprite MCP lets an AI agent edit pixel art live in a running Aseprite instance
 
 **Part**: A named PNG cutout or mask in the Workspace sprites folder, reusable across programs and frames.
 
+**Anchor**: A named point on a Sprite stored in a one-pixel Slice for reuse as a transform pivot.
+
 **Slice**: A named rectangle on a sprite (Aseprite slice) with an optional 9-patch center, pivot, color and user data; here sprite-level, with one key at frame 0. _Avoid_: Region, hotspot, hitbox (as the general term)
 
 **Sprite Session**: The host-side mirror of open sprites during a program run that tracks local edits, diffs, compare-and-swap commits, conflict merges, and artist changes over a Link. _Avoid_: Draft manager, sync service

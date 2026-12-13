@@ -166,6 +166,7 @@ export interface SpriteDraft {
   /** Paths with visibility, opacity, blend mode and group flag, bottom to top. */
   layerInfo: () => SheetLayer[];
   frames: () => number;
+  linked: (layer: string, frame: number) => boolean;
   readable: (layer: string, frame: number) => Uint8Array;
   writable: (layer: string, frame: number) => Uint8Array;
   bounds: (layer: string, frame: number) => R.Rect | null;
@@ -1955,6 +1956,9 @@ export const createSpriteStore = ({
         st.d.structure.layers
           .filter((l) => groups || !l.group)
           .map((l) => l.path),
+      linked: (layer, frame) =>
+        typeof st.d.cels.get(celKey(pixelLayerOf(st.d, layer).path, frame))
+          ?.link === "number",
       get name() {
         return st.d.sprite.name;
       },

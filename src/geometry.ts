@@ -62,6 +62,7 @@ export const transform = (cv: R.Canvas, o: Affine) => {
   const [dx, dy] = pair(o.translate ?? [0, 0], "translate");
   const { a, b, c, d, det } = matrix(o);
   const next = R.blank(w, h);
+  const sampled = new Uint8Array(w * h);
   const within = (u: number, v: number) => u >= 0 && v >= 0 && u < w && v < h;
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
@@ -83,7 +84,26 @@ export const transform = (cv: R.Canvas, o: Affine) => {
       const sy = Math.round((a * (v - dy) - c * (u - dx)) / det + py);
       if (within(sx, sy)) {
         const p = 4 * (sy * w + sx);
+        sampled[sy * w + sx] = 1;
         next.data.set(data.subarray(p, p + 4), i);
+      }
+    }
+  }
+  // A 45-degree turn can miss an isolated pixel entirely. Restore missed samples
+  // in empty destinations for non-shrinking transforms, never overwriting a sampled color.
+  if (Math.abs(det) >= 1 - 1e-9) {
+    for (let p = 0; p < sampled.length; p += 1) {
+      if (sampled[p] || !data[p * 4 + 3]) {
+        continue;
+      }
+      const u = (p % w) - px;
+      const v = Math.floor(p / w) - py;
+      const target =
+        4 *
+        (Math.round(c * u + d * v + py + dy) * w +
+          Math.round(a * u + b * v + px + dx));
+      if (!next.data[target + 3]) {
+        next.data.set(data.subarray(p * 4, p * 4 + 4), target);
       }
     }
   }

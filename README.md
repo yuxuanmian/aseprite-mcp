@@ -290,6 +290,10 @@ return await r.compare(choices, { composite: true });
 
 The first panel is the source. In a later program use `return (await draft("hair-1")).apply()`. Temporary named drafts include the original pixels for conflict detection. They last 30 minutes on the same daemon and Link. See `help("drafts")`.
 
+### Motion
+
+`s.anchor("shoulder",[14,12])` saves a 1×1 Slice. Use it in `s.transformGroup(["arm","sleeve"],{pivot:"shoulder",rotate:12})`. After creating frames, `s.tween({layers:["arm"],pivot:"shoulder",keyframes:[{frame:0},{frame:3,rotate:15},{frame:6}]})` samples a single source and replaces only those layers in the output range. Linked targets are rejected. `s.motionCheck({fixed:["face"],joints:[["arm","hand"]],loop:true})` flags possible motion and color discontinuities. See `help("motion")`.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.

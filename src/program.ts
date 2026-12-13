@@ -22,6 +22,7 @@ import { lint } from "./lint.ts";
 import type { LintOptions, LintResult } from "./lint.ts";
 import { components, inside } from "./mask.ts";
 import type { ComponentOptions } from "./mask.ts";
+import { motion } from "./motion.ts";
 import * as R from "./raster.ts";
 import { createRegion } from "./region.ts";
 import type { RegionHandle } from "./region.ts";
@@ -169,7 +170,7 @@ export interface ViewResult {
   height: number;
 }
 
-export interface SpriteHandle {
+export interface SpriteHandle extends ReturnType<typeof motion> {
   analyze: (o?: Parameters<typeof analyze>[1]) => ReturnType<typeof analyze>;
   probe: (
     p: Parameters<typeof probe>[1],
@@ -694,6 +695,7 @@ export const createRuntime = ({
       return fresh;
     };
     return {
+      ...motion(draft, lim.draftBytes),
       analyze: (o = {}) =>
         analyze(
           draft,

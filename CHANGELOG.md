@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Protocol 4 requires extension 0.5.0. Regions now import native irregular selections including holes and disjoint parts.
+
 - Added named Slice anchors, multi-layer transforms, source-based pose interpolation and motion checks.
 
 - Added independent Region variants, side-by-side comparisons and expiring named drafts with conflict checks.

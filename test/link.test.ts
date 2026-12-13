@@ -38,7 +38,7 @@ const fakeExtension = async (
   port: number,
   {
     token = TOKEN,
-    extension = "0.1.0",
+    extension = "0.5.0",
     autoPong = true,
     headers,
     onRequest = () => ({ result: {} }),
@@ -124,7 +124,7 @@ test("pairs with the HMAC handshake and answers TEXT requests", () =>
       aseprite: "1.3.18",
       connected: true,
       error: null,
-      extension: "0.1.0",
+      extension: "0.5.0",
       port: link.status().port,
     });
     assert.deepEqual(await link.request("info", { n: 7 }), {
@@ -215,7 +215,7 @@ test("an old extension connects but the status warns", () =>
     });
     assert.match(
       String(link.status().error),
-      /0\.0\.9\) is older than 0\.1\.0/u
+      /0\.0\.9\) is older than 0\.5\.0/u
     );
     ws.close();
   }));

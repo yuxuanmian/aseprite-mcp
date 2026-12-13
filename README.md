@@ -25,7 +25,7 @@ Requires Aseprite and Node.js 24 or later (it runs the TypeScript sources direct
    npm run build
    ```
 
-2. In Aseprite, open **Preferences > Extensions**, choose **Add Extension**, and select `dist/aseprite-mcp.aseprite-extension`.
+2. For the fork, build and use the bundled **0.5.0** extension (protocol 4) and restart Aseprite. In Aseprite, open **Preferences > Extensions**, choose **Add Extension**, and select `dist/aseprite-mcp.aseprite-extension`.
 3. Restart Aseprite.
 4. Print the pairing token.
 
@@ -294,6 +294,10 @@ The first panel is the source. In a later program use `return (await draft("hair
 
 `s.anchor("shoulder",[14,12])` saves a 1×1 Slice. Use it in `s.transformGroup(["arm","sleeve"],{pivot:"shoulder",rotate:12})`. After creating frames, `s.tween({layers:["arm"],pivot:"shoulder",keyframes:[{frame:0},{frame:3,rotate:15},{frame:6}]})` samples a single source and replaces only those layers in the output range. Linked targets are rejected. `s.motionCheck({fixed:["face"],joints:[["arm","hand"]],loop:true})` flags possible motion and color discontinuities. See `help("motion")`.
 
+### Native selection
+
+This fork uses protocol 4. Install extension 0.5.0 together with the daemon and restart Aseprite. `s.cel("cloth").region("selection", 2)` snapshots the native selection including holes and separate islands as the initial mask, with two pixels of protected padding. `r.mask()` extracts it. Editing the Region mask leaves the editor selection untouched. Other APIs that accept `"selection"` and `s.selection()` still use the rectangular bounds.
+
 ### Editing a Region
 
 Use a Region to adjust existing art without reading or rewriting a large pixel map. For example, keep the waist fixed and widen the hem by eight pixels on either side. Include enough transparent space for the wider hem.
@@ -449,7 +453,7 @@ npm run fix          # apply safe fixes, then rerun the tests
 
 `node --test` also runs `test/aseprite.test.ts`. It runs `test/aseprite-handlers.lua` in a real Aseprite in batch mode, and it skips when it cannot find the app. Set `ASEPRITE=/path/to/aseprite` to point to the binary.
 
-`npm run build` writes `dist/aseprite-mcp.aseprite-extension` (currently extension `0.4.0`).
+`npm run build` writes `dist/aseprite-mcp.aseprite-extension` (currently extension `0.5.0`).
 
 The icon and banner in `assets/` come from `scripts/art.lua`. To draw them again, run `aseprite -b --script scripts/art.lua`. It writes the `.aseprite` sources, scaled PNGs and the animated banner GIF.
 
@@ -470,7 +474,7 @@ See [GLOSSARY.md](GLOSSARY.md) for the domain terms used across the codebase.
 | `src/raster.ts`, `src/color.ts` | Native pixel drawing operations and OKLCH/hex color math |
 | `src/files.ts`, `src/library.ts` | Injectable `Workspace` storage (path sandboxing, tokens, views, backups, palettes) and saved libraries |
 | `src/tailnet.ts` | Tailscale Serve integration and LAN/tailnet address discovery |
-| `extension/` | Aseprite Lua plugin (`0.4.0`) |
+| `extension/` | Aseprite Lua plugin (`0.5.0`) |
 
 ## License
 

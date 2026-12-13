@@ -11,14 +11,14 @@ part(name?, image?): Promise<Image|string|string[]>  // save, load or list cutou
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
 lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
-use(name): void  // top-level use("style") loads a saved library
+use(name): void  // top-level only
 help(topic?): string  // paint, space, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
   anchor(name, point?); transformGroup(layers,o); tween(o); motionCheck(o?) // help("motion")
   analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
   layers(): string[]  // bottom to top; "group/child"
-  frames(): number; selection(): Rect | null
+  frames(): number; selection(): Rect | null // region("selection") uses exact mask
   cel(layer, frame = 0): Cel; cels(layer): Cel[]  // one per frame
   layer(name, o?: { below?, parent?: group | null, group?: true, visible?, opacity? (0-255), blend?, rename?, remove?, recursive? }): void  // unknown name = new layer; see help("layers")
   setFrames(count, o?: { duration?: ms | ms[] }): void  // new frames copy the last frame
@@ -364,7 +364,8 @@ const r = (await sprite()).cel("skirt").region([8, 6, 64, 40])
 r.reshape({left: [[0,0],[39,-8]], right: [[0,0],[39,8]]})
 await r.inspect({compare:true, scale:4})
 return r.apply()
-- c.region([x,y,w,h]) or c.region("selection") takes a snapshot of a nonempty rectangle inside the cel.
+- c.region([x,y,w,h]) snapshots part of a cel. c.region("selection",padding) starts with the artist's
+  actual mask including holes (0.5.0). Padding is initially protected. Other Rect APIs use bounds only.
   r.x and r.y are its sprite origin. Inside r use local coordinates from (0,0) to (r.width-1,r.height-1).
   Leave transparent margins for expansion. Isolate one part: all visible runs on each row share one span.
 - r.reshape({left?, right?, span?}) offsets the left and right bounds of the visible art at each row.

@@ -10,7 +10,7 @@ import type { WebSocket } from "ws";
 
 import { PROTOCOL, encodeFrame, decodeFrame } from "./wire.ts";
 
-export const MIN_EXTENSION = "0.1.0";
+export const MIN_EXTENSION = "0.5.0";
 
 const NATIVE_ORIGIN =
   /^wss?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/?$/u;

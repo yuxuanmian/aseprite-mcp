@@ -9,14 +9,14 @@ import {
   PROTOCOL,
 } from "../src/wire.ts";
 
-test("frame header is AB, version 3, flags 0, u32 LE JSON length, then JSON with blob lengths", () => {
+test("frame header is AB, version 4, flags 0, u32 LE JSON length, then JSON with blob lengths", () => {
   const frame = encodeFrame({ args: { label: "é" }, cmd: "commit", id: 7 }, [
     new Uint8Array([1, 2, 3]),
     new Uint8Array([9]),
   ]);
   assert.equal(frame.toString("latin1", 0, 2), "AB");
   assert.equal(frame[2], PROTOCOL);
-  assert.equal(PROTOCOL, 3);
+  assert.equal(PROTOCOL, 4);
   assert.equal(frame[3], 0);
   const jsonLen = frame.readUInt32LE(4);
   assert.deepEqual(JSON.parse(frame.toString("utf-8", 8, 8 + jsonLen)), {
@@ -53,7 +53,7 @@ test("decodeFrame rejects bad magic, version, flags and lengths", () => {
     return b;
   };
   assert.throws(() => decodeFrame(with_(0, 0x58)), /bad magic/u);
-  assert.throws(() => decodeFrame(with_(2, 2)), /protocol 2, expected 3/u);
+  assert.throws(() => decodeFrame(with_(2, 2)), /protocol 2, expected 4/u);
   assert.throws(() => decodeFrame(with_(3, 1)), /flags 1/u);
   assert.throws(
     () => decodeFrame(good.subarray(0, -1)),

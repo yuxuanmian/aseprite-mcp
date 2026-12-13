@@ -1,5 +1,5 @@
 // The binary frame between the daemon and plugin.lua, and the colour-mode boundary: blobs on the wire are
-// Image.bytes in the sprite's mode; everything past this module sees full-canvas RGBA.
+// Image.bytes in the sprite's mode. Selection membership is separate binary metadata.
 import { parseHex } from "./color.ts";
 
 export type ColorMode = "rgb" | "indexed" | "gray";
@@ -17,7 +17,7 @@ export interface SpriteBytes {
 /** [palette index, r, g, b, a] */
 type PaletteEntry = [i: number, r: number, g: number, b: number, a: number];
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 const MAGIC = "AB";
 const HEADER = 8;
 
@@ -265,4 +265,20 @@ export const fromRgba = (
     bytes[p] = idx;
   }
   return { bytes, missing };
+};
+
+/** Protocol 4 appends one membership byte per pixel in the selection bounding rectangle. */
+export const selectionBytes = (
+  bytes: Uint8Array | undefined,
+  width: number,
+  height: number
+) => {
+  if (
+    !bytes ||
+    bytes.length !== width * height ||
+    bytes.some((value) => value > 1)
+  ) {
+    throw new Error("Malformed selection mask.");
+  }
+  return bytes;
 };

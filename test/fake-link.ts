@@ -27,6 +27,7 @@ interface State {
   transparentIndex: number;
   palette: string[];
   selection: Rect | null;
+  selectionMask?: Uint8Array;
   layers: FakeLayer[];
   frames: { duration: number }[];
   tags: Tag[];
@@ -451,7 +452,7 @@ const applyOp = (s: State, op: Op) => {
 };
 
 export const createFakeLink = ({
-  extension: initialExtension = "0.4.0",
+  extension: initialExtension = "0.5.0",
 }: FakeLinkOptions = {}): FakeLink => {
   let extension = initialExtension;
   const sprites = new Map<number, Entry>();
@@ -760,8 +761,17 @@ export const createFakeLink = ({
           ...(path && { path }),
         },
         tags: s.tags.map((t) => ({ ...t })),
-        ...(s.selection && { selection: s.selection }),
+        ...(s.selection && {
+          selection: s.selection,
+          selectionBlob: blobs.length,
+        }),
       };
+      if (s.selection) {
+        blobs.push(
+          s.selectionMask ??
+            new Uint8Array(s.selection[2] * s.selection[3]).fill(1)
+        );
+      }
       return { blobs, result };
     },
     sprites({ select }: { select?: number | string } = {}): Reply {

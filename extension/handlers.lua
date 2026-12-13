@@ -1,6 +1,6 @@
--- The commands the daemon sends. Pixels cross only as Image.bytes strings: full-canvas, in the sprite's mode.
+-- Cel pixels cross as full-canvas Image.bytes in the sprite's mode. Selection membership is separate.
 
-local M = { VERSION = "0.4.0" }
+local M = { VERSION = "0.5.0" }
 
 local STRUCTURE = "\0structure:"
 
@@ -288,9 +288,24 @@ function handlers.snapshot(args)
   local result = {
     sprite = info, palette = palette, layers = layers, frames = frames, tags = tags, slices = slices, cels = cels,
   }
-  if not sprite.selection.isEmpty then
-    local b = sprite.selection.bounds
-    result.selection = { b.x, b.y, b.width, b.height }
+  local selection = sprite.selection
+  if not selection.isEmpty then
+    -- Selection membership is metadata, independent of the sprite's colour mode.
+    local b = selection.bounds
+    local left, top = math.max(0, b.x), math.max(0, b.y)
+    local right, bottom = math.min(sprite.width, b.x+b.width), math.min(sprite.height, b.y+b.height)
+    if right > left and bottom > top then
+      local rows, row = {}, {}
+      for y = top, bottom-1 do
+        for x = left, right-1 do
+          row[x-left+1] = selection:contains(x, y) and "\1" or "\0"
+        end
+        rows[#rows+1] = table.concat(row)
+      end
+      result.selection = { left, top, right-left, bottom-top }
+      result.selectionBlob = #blobs
+      blobs[#blobs+1] = table.concat(rows)
+    end
   end
   return result, blobs
 end

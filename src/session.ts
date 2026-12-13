@@ -18,7 +18,7 @@ import {
   stageSlice,
 } from "./slices.ts";
 import type { DraftSlice, Slice, SliceOptions, SlicesOp } from "./slices.ts";
-import { fromRgba, luma, toRgba } from "./wire.ts";
+import { fromRgba, luma, toRgba, selectionBytes } from "./wire.ts";
 import type { ColorMode } from "./wire.ts";
 
 /** `${layerPath}@${frame}`, frame 0-based. */
@@ -157,6 +157,7 @@ export interface SpriteDraft {
   readonly height: number;
   readonly colorMode: ColorMode;
   readonly selection: R.Rect | null;
+  selectionMask: () => Uint8Array;
   readonly durations: readonly number[];
   readonly tags: readonly Tag[];
   /** The connected Aseprite's version, for export metadata. */
@@ -255,6 +256,7 @@ interface SpriteInfo {
  * frames as they were when it was staged, so Aseprite replays them exactly. Cel writes use the final names.
  */
 interface DraftState {
+  selectionMask?: Uint8Array;
   sprite: SpriteInfo;
   structure: Structure;
   cels: Map<CelKey, CelBuf>;
@@ -288,6 +290,7 @@ interface SnapshotReply {
   sprite: Omit<SpriteInfo, "palette" | "selection">;
   palette: string[];
   selection?: R.Rect | null;
+  selectionBlob?: number;
   frames: { duration: number }[];
   layers: (Pick<Layer, "path" | "visible" | "opacity" | "group"> & {
     blend: string;
@@ -470,15 +473,43 @@ const baseMap = (d: DraftState): Map<CelKey, Uint8Array> => {
   return out;
 };
 
+const snapshotSelection = (
+  reply: SnapshotReply,
+  rawBlobs: readonly Uint8Array[]
+) => {
+  const s = reply.sprite;
+  const at = reply.selectionBlob;
+  let selectionMask: Uint8Array | undefined;
+  if (at !== undefined) {
+    if (!reply.selection || at !== rawBlobs.length - 1 || at < 0) {
+      throw new Error("Malformed selection index.");
+    }
+    const [x, y, width, height] = R.checkRect(reply.selection);
+    if (
+      width <= 0 ||
+      height <= 0 ||
+      x < 0 ||
+      y < 0 ||
+      x + width > s.width ||
+      y + height > s.height
+    ) {
+      throw new Error("Malformed selection bounds.");
+    }
+    selectionMask = selectionBytes(rawBlobs[at], width, height);
+  }
+  return selectionMask;
+};
 const buildDraft = (
   reply: SnapshotReply,
   rawBlobs: readonly Uint8Array[]
 ): DraftState => {
   const { sprite: s } = reply;
   const rgbaSize = s.width * s.height * 4;
-  const rgbaBlobs = rawBlobs.map((raw) =>
-    toRgba(raw, s.colorMode, reply.palette, s.transparentIndex)
-  );
+  const at = reply.selectionBlob;
+  const selectionMask = snapshotSelection(reply, rawBlobs);
+  const rgbaBlobs = rawBlobs
+    .slice(0, at)
+    .map((raw) => toRgba(raw, s.colorMode, reply.palette, s.transparentIndex));
   const structure: Structure = {
     durations: reply.frames.map((f) => f.duration),
     layers: reply.layers.map((l) => ({
@@ -520,6 +551,7 @@ const buildDraft = (
     cels,
     drops: new WeakMap(),
     ops: [],
+    selectionMask,
     sprite: {
       ...s,
       palette: [...reply.palette],
@@ -1605,7 +1637,14 @@ export const createSpriteStore = ({
       throw new Error("Aseprite sent a malformed snapshot reply.");
     }
     const s = result.sprite;
-    const bytes = blobs.length * s.width * s.height * 4;
+    const bytes =
+      (blobs.length - Number(result.selectionBlob !== undefined)) *
+        s.width *
+        s.height *
+        4 +
+      (result.selectionBlob === undefined
+        ? 0
+        : (blobs[result.selectionBlob]?.length ?? 0));
     if (bytes > draftBytes) {
       throw new Error(
         `Sprite '${s.name}' holds ${mb(bytes)} MB of cel pixels; the limit is ${mb(draftBytes)} MB. Work on a smaller sprite.`
@@ -2001,6 +2040,13 @@ export const createSpriteStore = ({
       },
       get selection() {
         return st.d.sprite.selection;
+      },
+      selectionMask: () => {
+        needExtension("native selection", "0.5.0");
+        if (!st.d.selectionMask) {
+          throw new Error("Missing native selection mask.");
+        }
+        return st.d.selectionMask;
       },
       setColorMode: async (mode, { dither = "none" } = {}) => {
         if (!COLOR_MODES.has(mode)) {

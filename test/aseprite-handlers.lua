@@ -84,6 +84,22 @@ case("new rgb sprite snapshot has the documented shape", function()
   for i, c in ipairs(s.result.cels) do check(#s.blobs[c.blob + 1] == 4 * 3 * 4, "cel " .. i .. " is full-canvas rgba") end
 end)
 
+case("selection membership preserves disjoint islands and holes in every sprite mode", function()
+  for _, mode in ipairs({"rgb","gray","indexed"}) do
+    local id = call("new_sprite", { width = 8, height = 6, colorMode = mode }).spriteId
+    local sel = Selection(Rectangle(2, 1, 3, 3))
+    sel:subtract(Rectangle(3, 2, 1, 1))
+    sel:add(Rectangle(6, 3, 1, 1))
+    app.activeSprite.selection = sel
+    local s = snap(id)
+    same(s.result.selection, {2,1,5,3})
+    local mask = s.blobs[s.result.selectionBlob + 1]
+    check(mask == "\1\1\1\0\0\1\0\1\0\0\1\1\1\0\1", "selection bits " .. mode)
+    local decoded, data = wire.decodeFrame(wire.encodeFrame({ result = s.result }, s.blobs))
+    check(data[decoded.result.selectionBlob + 1] == mask, "wire preserves mask " .. mode)
+  end
+end)
+
 case("commit writes pixels as one trimmed cel", function()
   local id = call("new_sprite", { width = 4, height = 3 }).spriteId
   local base = celBytes(snap(id), "Layer 1", 0)

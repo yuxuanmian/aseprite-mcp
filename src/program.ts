@@ -462,6 +462,23 @@ const openRegion = (
   );
 };
 
+const nativeRegion = (
+  cv: R.Canvas,
+  bits: Uint8Array,
+  [x, y, w, h]: R.Rect,
+  area: R.Rect
+): RegionState => {
+  const mask = new Uint8Array(area[2] * area[3]);
+  for (let j = 0; j < h; j += 1) {
+    mask.set(
+      bits.subarray(j * w, (j + 1) * w),
+      (y - area[1] + j) * area[2] + x - area[0]
+    );
+  }
+  const base = R.crop(cv, area);
+  return { base, edit: base, mask };
+};
+
 const celHandle = (
   run: Run,
   draft: SpriteDraft,
@@ -551,13 +568,12 @@ const celHandle = (
       if (!box) {
         throw new Error("No artwork for region bounds.");
       }
-      return openRegion(
-        run,
-        draft,
-        layer,
-        frame,
-        padded(draft, inside(ro(), box), padding)
-      );
+      const area = padded(draft, inside(ro(), box), padding);
+      const native =
+        r === "selection"
+          ? nativeRegion(ro(), draft.selectionMask(), box, area)
+          : undefined;
+      return openRegion(run, draft, layer, frame, area, native);
     },
     shift: (dx, dy, o) =>
       draw("shift", (c) =>

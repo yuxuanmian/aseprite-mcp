@@ -254,3 +254,27 @@ test("failed multi-layer movement is atomic even when caught and linked targets 
     /linked/u
   );
 });
+
+test("native selection clips edits and retains holes with padding", async (t) => {
+  const { run, link, rejects } = await setup(t);
+  const first = await run(`${setupArt}return s.id`);
+  const st = link.sprite(first.value as number).state;
+  st.selection = [4, 4, 3, 2];
+  st.selectionMask = Uint8Array.of(1, 0, 1, 0, 1, 0);
+  const result = await run(`
+ const s=await sprite()
+ const r=s.cel("Layer 1").region("selection",1)
+ r.map({a:"#aaa"},Array(4).fill("aaaaa"))
+ return [r.apply(),r.mask().components().total,r.read().rows]
+ `);
+  assert.deepEqual(result.value, [3, 3, ["", ".a.a", "..a", ""]]);
+  st.selectionMask = Uint8Array.of(1, 2);
+  link.sprite(first.value as number).state.selectionMask = st.selectionMask;
+  await rejects("await sprite()", /Malformed selection/u);
+  link.sprite(first.value as number).state.selectionMask = undefined;
+  link.setExtension("0.4.0");
+  await rejects(
+    'const s=await sprite(); s.cel("Layer 1").region("selection")',
+    /0\.5\.0/u
+  );
+});

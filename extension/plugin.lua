@@ -1,6 +1,6 @@
 -- WebSocket client for the aseprite-mcp daemon: pairing, the binary frame and the File > "Aseprite MCP..." window.
 
-local PROTOCOL = 3
+local PROTOCOL = 4
 local PORT = 9123
 local MIN_TOKEN = 16
 

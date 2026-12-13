@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added multi-layer variants, composite comparisons and named drafts with all-layer conflict checks. Regions can smooth one contour with bounded displacement.
+
 - Added variable-width Region strokes with weighted color bands and single-pass two-point fitting using local points or named anchors.
 
 - Analysis now counts pixels covered by opaque layers. Artist changes exceeding the character palette retain their coordinates with a recovery hint.

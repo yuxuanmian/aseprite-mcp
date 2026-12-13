@@ -1,13 +1,13 @@
 // The execute tool description (API digest + rules) and the long-form help(topic) texts.
 
-export const DESCRIPTION = `Draw pixel art live in the user's Aseprite by running a JavaScript program. Coordinates are 0-based, (0,0) top-left; frames are 0-based.
+export const DESCRIPTION = `Draw in Aseprite with JavaScript. Pixels (top left origin) and frames start at 0.
 
 Globals:
 sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?: number; name?: string }): Promise<Sprite>  // no args = the active sprite
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
-image(path): Promise<Image>  // PNG: width, height, read, colors, downscale, components
-draft(name?, {remove?}?): Promise<Region|string[]|boolean> // help("drafts")
-part(name?, image?): Promise<Image|string|string[]>  // save, load or list cutouts and masks
+image(path): Promise<Image>  // PNG: read, smartRead, colors, components
+draft(name?, {remove?}?): Promise<Region|Variant|string[]|boolean> // help("drafts")
+part(name?, image?): Promise<Image|string|string[]>  // cutouts and masks
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>  // OKLCH shades, dark to light, one per key
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
 lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
@@ -16,6 +16,7 @@ help(topic?): string  // paint, space, drafts, motion, maps, region, masks, revi
 
 Sprite { id, name, width, height, colorMode
   anchor(name, point?); transformGroup(layers,o); tween(o); motionCheck(o?) // help("motion")
+  variants(layers,n,o?); compare(variants,o?) // help("drafts")
   analyze(o?): Promise<Analysis>; probe(pointOrRect, frame?) // help("space")
   layers(): string[]  // bottom to top; "group/child"
   frames(): number; selection(): Rect | null // region("selection") uses exact mask
@@ -37,7 +38,7 @@ Sprite { id, name, width, height, colorMode
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect | "bounds", padding?): Region  // smartRead, select, path, stroke, fit, variants, inspect, apply. See help("region"), help("paint")
+  region(rect | "bounds", padding?): Region  // smartRead, select, path, stroke, fit, smoothContour, variants, inspect, apply. See help("region"), help("paint")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -145,6 +146,18 @@ return await r.compare(choices,{composite:true,scale:3})
   Names: 1-60 letters, numbers, dot, dash, underscore. Reusing a name replaces it on the same sprite.
   In a later program: const choice=await draft("hair-1"); return choice.apply()
   await draft() lists names. await draft("hair-1",{remove:true}) forgets one.
+- For multiple layers use the Sprite instead of a single Region:
+  const s=await sprite()
+  const [a,b]=s.variants(["arm","hand"],2) // 1..12 independent choices. Optional {frame:0,rect:[x,y,w,h]}
+  a.region("arm").shift(1,0); a.region("hand").shift(1,0)
+  b.region("hand").shift(0,-1)
+  a.draft("pose-a"); b.draft("pose-b")
+  return await s.compare([a,b],{scale:2})
+  Use distinct full pixel layer paths and unlinked cels. Each region uses the same local rectangle
+  (default full sprite). s.compare shows the current full composite then each variant in layer order.
+  Optional rect crops the preview only. diffs count visible changes within that crop. Use the same frame.
+  Pick one entire variant with a.apply() or later (await draft("pose-a")).apply(). Checks every layer
+  before staging any changes. Normal program commit and undo rules apply. Keep the layer structure stable.
 - Temporary daemon memory, shared by its callers. Up to 64 entries within the draft byte limit.
   Expires after 30 minutes or on reconnect/restart. Keep the sprite open. Structure changes may
   invalidate a draft. Overlapping edits conflict at apply. Use part() for permanent cutouts.`,
@@ -330,6 +343,9 @@ r.path([["M",2,5],["Q",8,1,12,6],["L",6,10],["Z"]],{color:"#233",fill:"#baa"})
 - r.contour({side:"bottom",simplify:1}) returns runs of local points, split at empty columns. Other
   sides top, left, right. simplify is in pixels. r.adjustContour({side:"bottom",offsets:[[0,0],[8,2]]})
   stretches each column to its new edge. Use [y,dx] on left/right. Positive moves right or down.
+- r.smoothContour({side:"right",strength:0.75,maxShift:1}) reduces reversals along an outer edge.
+  strength 0..1, maxShift 0..8 pixels. Leaves monotone slopes and run endpoints, skips thin rows,
+  reuses edge and fill colors. The mask limits writes. Inspect intentional spikes before apply().
 - r.transform({pivot:[5,6],rotate:15,scale:[1,1.1],flip:"h",shear:[0,0],translate:[1,0]})
   flips, scales, shears, rotates clockwise in degrees around the pivot (default Region center), then
   translates. Nearest-neighbor sampling. Leave space and inspect details after scaling or rotating.

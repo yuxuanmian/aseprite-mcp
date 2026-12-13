@@ -271,3 +271,130 @@ export const fit = (
     translate,
   };
 };
+
+interface Smooth {
+  side: Edge;
+  strength?: number;
+  maxShift?: number;
+}
+
+// Minimize displacement plus total variation along an unbroken silhouette.
+// Monotone stair steps already have minimum variation, so they stay exactly put.
+const smoothRun = (
+  edges: number[],
+  candidates: (i: number) => number[],
+  weight: number
+) => {
+  let costs = new Map([[0, 0]]);
+  const back: Map<number, number>[] = [];
+  for (let i = 1; i < edges.length; i += 1) {
+    const step = edges[i] - edges[i - 1];
+    const next = new Map<number, number>();
+    const previous = new Map<number, number>();
+    for (const move of i === edges.length - 1 ? [0] : candidates(i)) {
+      let best = Infinity;
+      for (const [last, cost] of costs) {
+        const value =
+          cost + move * move + weight * Math.abs(step + move - last);
+        if (value < best) {
+          best = value;
+          previous.set(move, last);
+        }
+      }
+      next.set(move, best);
+    }
+    back.push(previous);
+    costs = next;
+  }
+  const result = new Int8Array(edges.length);
+  for (let i = back.length - 1; i >= 0; i -= 1) {
+    result[i] = back[i].get(result[i + 1]) ?? 0;
+  }
+  return result;
+};
+const checkSmoothing = (strength: number, maxShift: number) => {
+  if (
+    !Number.isFinite(strength) ||
+    strength < 0 ||
+    strength > 1 ||
+    !Number.isInteger(maxShift) ||
+    maxShift < 0 ||
+    maxShift > 8
+  ) {
+    throw new Error("smoothContour: strength 0..1, integer maxShift 0..8.");
+  }
+};
+export const smoothContour = (
+  cv: R.Canvas,
+  { side, strength = 0.75, maxShift = 1 }: Smooth,
+  mask: Uint8Array | null
+) => {
+  const swap = vertical(side);
+  checkSmoothing(strength, maxShift);
+  if (!strength || !maxShift) {
+    return 0;
+  }
+  const sign = side === "left" || side === "top" ? -1 : 1;
+  const stride = swap ? cv.width : 1;
+  const length = swap ? cv.height : cv.width;
+  const out = R.blank(cv.width, cv.height);
+  out.data.set(cv.data);
+  const at = (p: XY) => p[0] + p[1] * cv.width;
+  for (const run of contour(cv, { side })) {
+    if (run.length < 3) {
+      continue;
+    }
+    const axis = run.map((p) => p[swap ? 1 : 0]);
+    const allowed = (i: number) => {
+      const choices = [0];
+      const index = at(run[i]);
+      const inward = -sign * stride;
+      const depth = sign > 0 ? axis[i] : length - 1 - axis[i];
+      const opaque = (j: number) => !!cv.data[4 * (index + inward * j) + 3];
+      if (depth < 2 || !opaque(1) || !opaque(2) || (mask && !mask[index])) {
+        return choices;
+      }
+      // Move the outline only across a uniform fill. Skip thin runs and keep holes and detail pixels.
+      const fill = R.keyAt(cv.data, (index + inward) * 4);
+      for (let d = 1; d <= maxShift; d += 1) {
+        if (
+          d + 1 > depth ||
+          R.keyAt(cv.data, (index + (d + 1) * inward) * 4) !== fill ||
+          (mask && !mask[index + inward * d])
+        ) {
+          break;
+        }
+        choices.push(-sign * d);
+      }
+      for (let d = 1; d <= maxShift; d += 1) {
+        if (
+          axis[i] + sign * d < 0 ||
+          axis[i] + sign * d >= length ||
+          (mask && !mask[index - inward * d])
+        ) {
+          break;
+        }
+        choices.push(sign * d);
+      }
+      return choices;
+    };
+    const moves = smoothRun(axis, allowed, 2.5 * strength);
+    for (const [i, delta] of moves.entries()) {
+      if (!delta) {
+        continue;
+      }
+      const start = at(run[i]);
+      const end = start + stride * delta;
+      const inner = 4 * (start - sign * stride);
+      for (let j = start; j !== end; j += Math.sign(delta) * stride) {
+        if (sign * delta > 0) {
+          out.data.set(cv.data.subarray(inner, inner + 4), j * 4);
+        } else {
+          out.data.fill(0, j * 4, j * 4 + 4);
+        }
+      }
+      out.data.set(cv.data.subarray(start * 4, start * 4 + 4), end * 4);
+    }
+  }
+  return replacePixels(cv, out);
+};

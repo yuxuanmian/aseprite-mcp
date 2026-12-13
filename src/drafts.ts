@@ -14,14 +14,27 @@ export interface SavedRegion extends RegionState {
   signature: string;
 }
 
+export interface SavedVariant {
+  sprite: number;
+  frame: number;
+  box: Rect;
+  signature: string;
+  regions: { layer: string; state: RegionState }[];
+}
+type Snapshot = SavedRegion | SavedVariant;
 const lifetime = 30 * 60 * 1000;
 const namePattern = /^[\p{L}\p{N}_.-]{1,60}$/u;
-const size = (r: SavedRegion) =>
+const regionBytes = (r: RegionState) =>
   r.base.data.byteLength * 2 + (r.mask?.length ?? 0);
+
+const size = (s: Snapshot) =>
+  "regions" in s
+    ? s.regions.reduce((n, r) => n + regionBytes(r.state), 0)
+    : regionBytes(s);
 
 // Never retain closures or Sprite Sessions in the cache. Sprite IDs are connection-local.
 export const regionCache = (link: Link, maxBytes: number) => {
-  const items = new Map<string, { snapshot: SavedRegion; expires: number }>();
+  const items = new Map<string, { snapshot: Snapshot; expires: number }>();
   let connection = link.connectionId?.();
   const prune = () => {
     const current = link.connectionId?.();
@@ -49,7 +62,7 @@ export const regionCache = (link: Link, maxBytes: number) => {
       return entry.snapshot;
     },
     remove: (name: string) => items.delete(name),
-    save: (name: string, snapshot: SavedRegion) => {
+    save: (name: string, snapshot: Snapshot) => {
       prune();
       if (typeof name !== "string" || !namePattern.test(name)) {
         throw new Error(

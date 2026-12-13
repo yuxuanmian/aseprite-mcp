@@ -2,7 +2,14 @@ import { wholeNumber } from "./check.ts";
 import { deform, shift } from "./deform.ts";
 import type { DeformOptions } from "./deform.ts";
 import type { RegionState } from "./drafts.ts";
-import { adjustContour, contour, fit, mirror, transform } from "./geometry.ts";
+import {
+  adjustContour,
+  contour,
+  fit,
+  mirror,
+  smoothContour,
+  transform,
+} from "./geometry.ts";
 import type { Affine } from "./geometry.ts";
 import {
   boundsOf,
@@ -67,14 +74,15 @@ interface RegionSource {
 }
 
 /** Reject stale writes before touching the draft. Other edits, even inside the box, survive. */
-const applyChanges = (
+const planChanges = (
   source: RegionSource,
   box: R.Rect,
   base: R.Canvas,
   edit: R.Canvas
-): number => {
+) => {
   const dest = source.read();
   const [x, y, w, h] = inside(dest, box);
+  const pixels = R.crop(dest, box);
   let count = 0;
   for (let j = 0; j < h; j += 1) {
     for (let i = 0; i < w; i += 1) {
@@ -91,26 +99,25 @@ const applyChanges = (
         );
       }
       if (current !== after) {
+        pixels.data.set(edit.data.subarray(local, local + 4), local);
         count += 1;
       }
     }
   }
-  if (count) {
-    const { data, width } = source.write();
-    for (let j = 0; j < h; j += 1) {
-      for (let i = 0; i < w; i += 1) {
-        const local = (j * w + i) * 4;
-        if (R.keyAt(base.data, local) !== R.keyAt(edit.data, local)) {
-          data.set(
-            edit.data.subarray(local, local + 4),
-            ((y + j) * width + x + i) * 4
-          );
-        }
+  const apply = () => {
+    if (count) {
+      const { data, width } = source.write();
+      for (let j = 0; j < h; j += 1) {
+        data.set(
+          pixels.data.subarray(j * w * 4, (j + 1) * w * 4),
+          ((j + y) * width + x) * 4
+        );
       }
     }
-  }
-  base.data.set(edit.data);
-  return count;
+    base.data.set(edit.data);
+    return count;
+  };
+  return { apply, count, patch: { layer: source.layer, pixels, x, y } };
 };
 
 const drawMap = (
@@ -421,6 +428,8 @@ const regionHandle = (
     rim: (colors: string[], light: XY = [-1, -1]) =>
       draw((c) => border(c, colors, light)),
     shade: (o?: Parameters<typeof shade>[1]) => draw((c) => shade(c, o)),
+    smoothContour: (o: Parameters<typeof smoothContour>[1]) =>
+      smoothContour(edit, o, mask),
     stamp: (
       ref: {
         image: number;
@@ -444,7 +453,6 @@ const regionHandle = (
       },
       (dx, dy) => move((c) => shift(c, dx, dy))
     ),
-    apply: () => applyChanges(source, box, base, edit),
     bounds: () => boundsOf(edit, mask),
     clear: (area?: R.Rect) => draw((c) => R.clear(c, area)),
     compare: (
@@ -478,6 +486,7 @@ const regionHandle = (
     ) => draw((c) => paste(c, source.picture(ref), options)),
     pick: (col: number, row: number) =>
       R.keyHex(R.keyAt(edit.data, point(edit, [col, row]) * 4)),
+    plan: () => planChanges(source, box, base, edit),
     putTile: (tile: Tile) => {
       const [tx, ty, w, h] = inside(edit, tile.rect);
       if (
@@ -530,24 +539,31 @@ const regionHandle = (
   };
 };
 
-export type RegionHandle = Omit<ReturnType<typeof regionHandle>, "state"> & {
+export type RegionHandle = Omit<
+  ReturnType<typeof regionHandle>,
+  "state" | "plan"
+> & {
+  apply: () => number;
   variants: (n: number) => RegionHandle[];
 };
 export const createRegion = (
   source: RegionSource,
   box: R.Rect,
   initial?: RegionState
-): RegionHandle => {
-  const { state, ...methods } = regionHandle(source, box, initial);
-  return {
+) => {
+  const { plan, state, ...methods } = regionHandle(source, box, initial);
+  const handle: RegionHandle = {
     ...methods,
+    apply: () => plan().apply(),
     variants: (n: number) => {
       if (wholeNumber("variants", n) > 12) {
         throw new Error("Use up to 12 variants.");
       }
-      return Array.from({ length: n }, () =>
-        createRegion(source, box, state())
+      return Array.from(
+        { length: n },
+        () => createRegion(source, box, state()).handle
       );
     },
   };
+  return { handle, methods, plan, state };
 };

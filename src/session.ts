@@ -172,7 +172,7 @@ export interface SpriteDraft {
   readable: (layer: string, frame: number) => Uint8Array;
   writable: (layer: string, frame: number) => Uint8Array;
   bounds: (layer: string, frame: number) => R.Rect | null;
-  flatten: (frame: number, patch?: LayerPatch) => R.Canvas;
+  flatten: (frame: number, patch?: LayerPatch | LayerPatch[]) => R.Canvas;
   layer: (name: string, o?: LayerOptions) => void;
   setFrames: (count: number, duration?: unknown) => void;
   frame: (index: number, o?: FrameOptions) => void;
@@ -1584,23 +1584,30 @@ interface LayerPatch {
   pixels: R.Canvas;
 }
 
-/** Compose an optional uncommitted Region without writing it into a linked cel. */
+/** Compose uncommitted Regions without writing it into a linked cel. */
 const flattenDraft = (
   d: DraftState,
   frame: number,
-  patch?: LayerPatch
+  patch?: LayerPatch | LayerPatch[]
 ): R.Canvas => {
-  const path = patch && pixelLayerOf(d, patch.layer).path;
+  const supplied = patch ?? [];
+  const patches = new Map(
+    (Array.isArray(supplied) ? supplied : [supplied]).map((item) => [
+      pixelLayerOf(d, item.layer).path,
+      item,
+    ])
+  );
   return composite(
     visibleLayers(d).map((l) => {
       let data = readableOf(d, l.path, frame);
-      if (patch && l.path === path) {
-        const { width, height, data: bytes } = patch.pixels;
+      const item = patches.get(l.path);
+      if (item) {
+        const { width, height, data: bytes } = item.pixels;
         data = new Uint8Array(data);
         for (let y = 0; y < height; y += 1) {
           data.set(
             bytes.subarray(y * width * 4, (y + 1) * width * 4),
-            ((patch.y + y) * d.sprite.width + patch.x) * 4
+            ((item.y + y) * d.sprite.width + item.x) * 4
           );
         }
       }

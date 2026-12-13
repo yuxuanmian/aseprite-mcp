@@ -216,6 +216,7 @@ sprite(o?: { new?: [w, h]; colorMode?: "rgb"|"indexed"|"gray"; open?: path; id?:
 sprites(): Promise<{ id, name, width, height, frames, active }[]>
 image(path): Promise<Image>
 part(name?, image?): Promise<Image | string | string[]>
+draft(name?, {remove?}?): Promise<Region | Variant | string[] | boolean>
 ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, string>
 palette(name, colors?): Promise<Record<string, string>>
 lib(name?, code?): Promise<string[] | string>
@@ -231,7 +232,7 @@ help(topic?): string
 - `lib` saves, reads or lists helper code. See [Saved helper code](#saved-helper-code).
 - `help` has the topics `maps`, `motion`, `drafts`, `paint`, `space`, `region`, `masks`, `review`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
 
-A `Sprite` has `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
+A `Sprite` has `analyze(opts)`, `probe(point, frame)`, `variants(layers, n, opts)`, `compare(variants, opts)`, `anchor(name, point)`, `transformGroup(layers, opts)`, `tween(opts)`, `motionCheck(opts)`, `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
 
 `layer(name, { blend })` sets a layer's blend mode: one of Aseprite's modes in lowercase, such as `"multiply"`, `"screen"`, `"overlay"` or `"color_dodge"` (all 19 are in `help("layers")`). Views and exports draw each mode with Aseprite's own formulas. It needs extension `0.4.0`.
 
@@ -322,6 +323,23 @@ return await r.compare(choices, { composite: true });
 ```
 
 The first panel is the source. In a later program use `return (await draft("hair-1")).apply()`. Temporary named drafts include the original pixels for conflict detection. They last 30 minutes on the same daemon and Link. See `help("drafts")`.
+
+For a joint preview across layers, create Sprite variants. Each includes one Region per named layer. An optional third argument `{frame,rect}` sets a shared frame and editing rectangle. Each Region uses coordinates local to that rectangle. Linked targets are rejected.
+
+```js
+const s = await sprite();
+const [a, b] = s.variants(["arm", "glove", "pole"], 2);
+a.region("arm").shift(1, 0);
+a.region("glove").shift(1, 0);
+b.region("glove").shift(0, -1);
+a.draft("pose-a");
+b.draft("pose-b");
+return await s.compare([a, b], { scale: 2 });
+```
+
+The first panel shows the current composite. Other panels include all visible layers in the Sprite's stacking order. Pass `rect` to crop the comparison. Check overlaps with `a.region("glove").overlap(a.region("pole"))`. A later `return (await draft("pose-a")).apply()` validates every layer before staging the whole variant in one undo step. See `help("drafts")`.
+
+After shifting rows, try `r.smoothContour({side:"right",strength:0.75,maxShift:1})`. The strength (0–1) controls how much to penalize reversals. The displacement cap (0–8 pixels) applies to one pass. Either zero disables it. Monotone steps and endpoints stay fixed. Smoothing reuses existing colors and skips thin runs, but can soften deliberate spikes. Check `await r.inspect({compare:true,diff:true})` before applying.
 
 ### Motion
 

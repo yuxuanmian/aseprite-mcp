@@ -250,6 +250,10 @@ test("failed multi-layer movement is atomic even when caught and linked targets 
   st.links.set("Layer 1@0", 0);
   st.links.set("Layer 1@1", 0);
   await rejects(
+    'const s=await sprite();s.variants(["Layer 1","other"],2)',
+    /Unlink/u
+  );
+  await rejects(
     'const s=await sprite();s.tween({layers:["Layer 1"],keyframes:[{frame:0},{frame:1,dx:2}]})',
     /linked/u
   );
@@ -366,4 +370,134 @@ test("two-point fit converts sprite anchors to local points and lands on both ta
     `${setupArt}r.px([[1,1,"#fff"]]);r.select({rect:[0,0,4,4]}); r.fit({from:[[1,1],[2,1]],to:[[5,5],[6,5]]})`,
     /mask/u
   );
+});
+
+test("layer variants render the complete stack, persist together and undo in one step", async (t) => {
+  const { run } = await setup(t);
+  await run(`${setupArt}
+ c.px([[1,1,"#fff"]])
+ s.layer("glove")
+ s.layer("hidden",{visible:false})
+ s.layer("fixed");s.cel("fixed").px([[5,5,"#abc"]])`);
+  const res = await run(`const s=await sprite()
+ const [a,b]=s.variants(["glove","hidden","Layer 1"],2,{rect:[3,3,6,6]})
+ a.region("glove").px([[1,1,"#f00"]])
+ a.region("Layer 1").px([[1,1,"#0f0"],[2,2,"#888"]])
+ a.region("hidden").px([[3,3,"#fff"]])
+ b.region("Layer 1").px([[1,1,"#00f"]])
+ const view=await s.compare([a,b],{scale:1})
+ a.draft("pose")
+ b.draft("other")
+ return [view.diffs.map(v=>v.pixels),a.region("Layer 1").overlap(a.region("glove")).pixels,s.cel("glove").bounds()]`);
+  assert.deepEqual(res.value, [[1, 1], 1, null]);
+  assert.deepEqual(res.commit, []);
+  const img = decodePng(await readFile(res.images[0]));
+  assert.equal(img.width, 62);
+  const rgb = (x: number, y: number) => {
+    const i = 4 * (img.width * y + x);
+    return [img.data[i], img.data[i + 1], img.data[i + 2]];
+  };
+  assert.deepEqual(rgb(25, 4), [255, 0, 0]);
+  assert.deepEqual(rgb(26, 5), [170, 187, 204]);
+  assert.deepEqual(rgb(46, 4), [0, 0, 255]);
+  const applied = await run(
+    'const p=await draft("pose");return [p.apply(),p.apply()]'
+  );
+  assert.deepEqual(applied.value, [4, 0]);
+  assert.equal(applied.commit.length, 1);
+  assert.equal(applied.commit[0].cels, 3);
+  const undo = await run(
+    'const s=await sprite();await s.undo();return ["glove","Layer 1","hidden"].map(l=>s.cel(l).bounds())'
+  );
+  assert.deepEqual(undo.value, [null, [1, 1, 1, 1], null]);
+});
+test("stale layer variants preflight the entire set and keep unrelated new pixels in previews and writes", async (t) => {
+  const { run, rejects } = await setup(t);
+  await run(`${setupArt}s.layer("glove");s.setFrames(2)`);
+  await run(`const s=await sprite()
+ const [a]=s.variants(["Layer 1","glove"],1,{frame:1})
+ for (const l of ["Layer 1","glove"]) a.region(l).px([[2,2,"#f00"]])
+ a.draft("v")`);
+  await run('const s=await sprite();s.cel("glove",1).px([[2,2,"#bbb"]])');
+  const failed = await run(`const s=await sprite(); const a=await draft("v")
+ try{a.apply()}catch(e){return [e.message.includes("conflicting"),s.cel("Layer 1",1).bounds()]}`);
+  assert.deepEqual(failed.value, [true, null]);
+  assert.deepEqual(failed.commit, []);
+  await run(
+    'const s=await sprite();await s.undo();s.cel("Layer 1",1).px([[6,6,"#fff"]])'
+  );
+  const next = await run(`const s=await sprite(); const a=await draft("v")
+ const view=await s.compare([a],{rect:[1,1,8,8],scale:1})
+ return [view.diffs[0].pixels,a.apply(),s.cel("Layer 1",1).bounds(),s.cel("Layer 1").bounds()]`);
+  assert.deepEqual(next.value, [1, 2, [2, 2, 5, 5], null]);
+  await rejects(
+    'const s=await sprite();s.variants(["glove","glove"],1)',
+    /distinct/u
+  );
+  await rejects(
+    'const s=await sprite();const a=await draft("v");s.layer("extra");a.apply()',
+    /structure/u
+  );
+  await rejects(
+    'const s=await sprite();await s.compare([await draft("v"),...s.variants(["glove"],1)])',
+    /same frame/u
+  );
+});
+
+test("smoothContour removes row reversals without translating fill details or the opposite edge", async (t) => {
+  const { run, rejects } = await setup(t);
+  const out = await run(`${setupArt}
+ const pal={k:"#111",a:"#abc",h:"#fff"}
+ r.map(pal,Array(7).fill("kaahaaak"),{x:4,y:3})
+ r.shiftRows([[0,0],[3,0],[4,1],[5,0],[6,1],[7,0],[8,1],[9,0]])
+ const before=r.contour({side:"right"})
+ const end=r.contour({side:"left"})
+ r.apply()
+ const test=r.variants(2)
+ const zero=test[0].smoothContour({side:"right",strength:0})
+ test[1].select({rect:[0,0,20,5]})
+ test[1].smoothContour({side:"right"})
+ r.smoothContour({side:"right",maxShift:1})
+ return [before[0].map(p=>p[0]),r.contour({side:"right"})[0].map(p=>p[0]),JSON.stringify(end)===JSON.stringify(r.contour({side:"left"})),r.pick(8,4),r.pick(11,4),zero,test[1].diff().outside,test[1].pick(12,6)]`);
+  assert.deepEqual(out.value, [
+    [11, 12, 11, 12, 11, 12, 11],
+    [11, 11, 11, 11, 11, 11, 11],
+    true,
+    "#ffffff",
+    "#111111",
+    0,
+    0,
+    "#111111",
+  ]);
+  await rejects(
+    `${setupArt}r.smoothContour({side:"left",strength:2})`,
+    /strength/u
+  );
+});
+test("smoothing is bounded, respects masks, and keeps thin details, palette and monotone staircases", async (t) => {
+  const { run } = await setup(t);
+  const res = await run(`${setupArt}
+ const k={x:"#abc"}
+ r.map(k,["xxxxx","xxxxx","x.xxx","x.xxx","x.xxx","xxxxx","xxxxx"],{x:4,y:2})
+ const untouched=r.smoothContour({side:"left"})
+ r.clear()
+ r.map(k,["xxxx","xxxxx","xxxxxx","xxxxxx","xxxxxxx"],{x:5,y:5})
+ const diagonal=r.smoothContour({side:"right"})
+ r.clear()
+ r.map(k,["xx.xx","xx.xx","xxxxx","xxxxx","xxxxx","xxxxx"],{x:4,y:2})
+ const q=r.variants(2)
+ q[0].select({rect:[0,4,20,16]})
+ const guarded=q[0].smoothContour({side:"top",maxShift:2,strength:1})
+ q[1].smoothContour({side:"top",maxShift:2,strength:1})
+ r.smoothContour({side:"top",maxShift:1,strength:1})
+ const top=v=>v.contour({side:"top"})[0].map(p=>p[1])
+ return [untouched,diagonal,guarded,top(r),top(q[1]),Object.values(r.read().palette)]`);
+  assert.deepEqual(res.value, [
+    0,
+    0,
+    0,
+    [2, 2, 3, 2, 2],
+    [2, 2, 2, 2, 2],
+    ["#aabbcc"],
+  ]);
 });

@@ -46,6 +46,8 @@ import type {
 import type { Slice, SliceOptions } from "./slices.ts";
 import { padded, smartRead } from "./spatial.ts";
 import type { Space } from "./spatial.ts";
+import { variantsFor } from "./variants.ts";
+import type { Variant } from "./variants.ts";
 import type { ColorMode } from "./wire.ts";
 
 export { DESCRIPTION } from "./help.ts";
@@ -170,7 +172,8 @@ export interface ViewResult {
   height: number;
 }
 
-export interface SpriteHandle extends ReturnType<typeof motion> {
+type LayerVariants = ReturnType<typeof variantsFor>["methods"];
+export interface SpriteHandle extends ReturnType<typeof motion>, LayerVariants {
   analyze: (o?: Parameters<typeof analyze>[1]) => ReturnType<typeof analyze>;
   probe: (
     p: Parameters<typeof probe>[1],
@@ -228,6 +231,7 @@ export interface SpriteHandle extends ReturnType<typeof motion> {
 interface Run {
   drafts: RegionCache;
   spaces: Space[];
+  variants: Variant[];
   session: SpriteSession;
   handles: Map<number, SpriteHandle>;
   /** Pictures loaded by image() in this run, indexed by ImageHandle.image. */
@@ -463,6 +467,15 @@ const openRegion = (
   );
 };
 
+const choicesFor = (run: Run, d: SpriteDraft) =>
+  variantsFor(d, {
+    cache: run.drafts,
+    list: run.variants,
+    open: (layer, f, box, initial) =>
+      openRegion(run, d, layer, f, box, initial),
+    saveView: (rendered) => run.saveView(d.name, rendered),
+    signature: () => signature(d),
+  });
 const nativeRegion = (
   cv: R.Canvas,
   bits: Uint8Array,
@@ -574,7 +587,7 @@ const celHandle = (
         r === "selection"
           ? nativeRegion(ro(), draft.selectionMask(), box, area)
           : undefined;
-      return openRegion(run, draft, layer, frame, area, native);
+      return openRegion(run, draft, layer, frame, area, native).handle;
     },
     shift: (dx, dy, o) =>
       draw("shift", (c) =>
@@ -713,6 +726,7 @@ export const createRuntime = ({
     };
     return {
       ...motion(draft, lim.draftBytes),
+      ...choicesFor(run, draft).methods,
       analyze: (o = {}) =>
         analyze(
           draft,
@@ -832,7 +846,11 @@ export const createRuntime = ({
           "Draft sprite or structure changed. Read a new region."
         );
       }
-      return openRegion(run, d, saved.layer, saved.frame, saved.box, saved);
+      if ("regions" in saved) {
+        return choicesFor(run, d).restoreVariant(saved);
+      }
+      return openRegion(run, d, saved.layer, saved.frame, saved.box, saved)
+        .handle;
     },
     help: (topic?: unknown) => help(topic),
     async image(path: unknown): Promise<ImageHandle> {
@@ -923,6 +941,7 @@ export const createRuntime = ({
       },
       session: store.openSession(),
       spaces: [],
+      variants: [],
     };
     const done = <E extends object>(e: E) => ({ ...e, ms: Date.now() - t0 });
     let prepared: Prepared;

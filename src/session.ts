@@ -99,6 +99,7 @@ export interface CommitInfo {
 
 /** One cel the artist changed since this daemon last looked. */
 export type ArtistChange = R.PixelRows & {
+  rowError?: string;
   layer: string;
   frame: number;
   rect: R.Rect;
@@ -431,6 +432,21 @@ const diffRect = (
   return x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
 };
 
+const changedRows = (cv: R.Canvas, rect: R.Rect) => {
+  try {
+    return R.read(cv, { rect });
+  } catch (error) {
+    if (!(error instanceof R.PaletteOverflowError)) {
+      throw error;
+    }
+    return {
+      palette: {},
+      rowError:
+        "Too many colors. Read this rect with region(rect).smartRead({focus:'all'}).",
+      rows: [],
+    };
+  }
+};
 const byLayerThenFrame = (a: ArtistChange, b: ArtistChange): number => {
   if (a.layer < b.layer) {
     return -1;
@@ -1906,9 +1922,9 @@ export const createSpriteStore = ({
           frame,
           layer,
           rect,
-          ...R.read(
+          ...changedRows(
             { data: now ?? new Uint8Array(w * h * 4), height: h, width: w },
-            { rect }
+            rect
           ),
         });
       }

@@ -11,6 +11,7 @@ import { anchorAt, padded } from "./spatial.ts";
 interface Analysis {
   frame?: number;
   preview?: boolean;
+  background?: string;
   scale?: number;
   colors?: boolean;
   components?: boolean;
@@ -34,23 +35,43 @@ const canvas = (d: SpriteDraft, path: string, f: number): R.Canvas => ({
   height: d.height,
   width: d.width,
 });
-const stats = (cv: R.Canvas, rect: R.Rect) => {
+const stats = (
+  cv: R.Canvas,
+  rect: R.Rect,
+  coverage: Uint8Array,
+  opaque: boolean
+) => {
   const [x, y, w, h] = rect;
   let cx = 0;
   let cy = 0;
   let pixels = 0;
+  let covered = 0;
   for (let j = y; j < y + h; j += 1) {
     for (let i = x; i < x + w; i += 1) {
-      if (cv.data[(j * cv.width + i) * 4 + 3]) {
+      const at = j * cv.width + i;
+      const alpha = cv.data[at * 4 + 3];
+      if (alpha) {
+        covered += coverage[at];
+        if (opaque && alpha === 255) {
+          coverage[at] = 1;
+        }
         pixels += 1;
         cx += i;
         cy += j;
       }
     }
   }
-  return { centroid: pixels ? [cx / pixels, cy / pixels] : null, pixels };
+  return {
+    centroid: pixels ? [cx / pixels, cy / pixels] : null,
+    covered,
+    pixels,
+  };
 };
 export const probe = (d: SpriteDraft, p: XY | R.Rect, frame = 0) => {
+  if (wholeNumber("frame", frame, 0) >= d.frames()) {
+    throw new Error("Frame outside sprite.");
+  }
+  const coverage = new Uint8Array(d.width * d.height);
   const flat = d.flatten(frame);
   const single = p.length === 2;
   const rect = inside(flat, single ? [...p, 1, 1] : p);
@@ -62,9 +83,25 @@ export const probe = (d: SpriteDraft, p: XY | R.Rect, frame = 0) => {
     .toReversed()
     .flatMap(({ path, shown, opacity, blend }) => {
       const cv = canvas(d, path, frame);
-      const { pixels } = stats(cv, rect);
+      const { pixels, covered } = stats(
+        cv,
+        rect,
+        coverage,
+        shown && opacity === 255 && blend === "normal"
+      );
       return pixels
-        ? [{ blend, color: color(cv), opacity, path, pixels, shown }]
+        ? [
+            {
+              blend,
+              color: color(cv),
+              colors: single ? undefined : R.colors(R.crop(cv, rect), 8),
+              covered,
+              opacity,
+              path,
+              pixels,
+              shown,
+            },
+          ]
         : [];
     });
   return { composite: color(flat), layers, rect };
@@ -82,27 +119,44 @@ export const analyze = async (
     throw new Error("Frame outside sprite.");
   }
   const filter = o.layers;
+  const coverage = new Uint8Array(d.width * d.height);
   const layers = layersOf(d)
-    .filter((l) => !Array.isArray(filter) || filter.includes(l.path))
-    .map(({ path, shown }, i) => {
+    .toReversed()
+    .map(({ path, shown, opacity, blend }) => {
       const box = d.bounds(path, f);
       const cv = canvas(d, path, f);
+      const counts = box
+        ? stats(
+            cv,
+            box,
+            coverage,
+            shown && opacity === 255 && blend === "normal"
+          )
+        : { centroid: null, covered: 0, pixels: 0 };
       return {
         bounds: box,
         center: box ? anchorAt(box) : null,
-        id: i + 1,
         path,
         shown,
-        ...(box ? stats(cv, box) : { centroid: null, pixels: 0 }),
+        ...counts,
         colors: o.colors ? R.colors(cv, 12) : undefined,
         components: o.components ? components(cv, { limit: 8 }) : undefined,
       };
-    });
+    })
+    .toReversed()
+    .filter((l) => !Array.isArray(filter) || filter.includes(l.path))
+    .map((l, i) => ({ ...l, id: i + 1 }));
   const marks = layers.flatMap((l) =>
     l.bounds && l.shown ? [{ box: l.bounds, id: l.id }] : []
   );
   const view = o.preview
-    ? await save(renderSpriteView([d.flatten(f)], { marks, scale: o.scale }))
+    ? await save(
+        renderSpriteView([d.flatten(f)], {
+          background: o.background,
+          marks,
+          scale: o.scale,
+        })
+      )
     : undefined;
   return {
     frame: f,

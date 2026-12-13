@@ -415,7 +415,7 @@ const drawMarks = (
 ) => {
   const ink: Rgb = [42, 240, 190];
   const stride = width * 4;
-  const occupied: { x: number; y: number; w: number }[] = [];
+  const occupied: { x: number; y: number; w: number; label: string }[] = [];
   const h = TEXT_H + 4;
   for (const { id, box } of marks) {
     const [x, y, w, b] = box.map((v) => v * scale);
@@ -428,7 +428,7 @@ const drawMarks = (
     if (width < len || height < h) {
       continue;
     }
-    const left = Math.min(width - len, x);
+    const left = Math.min(width - len, Math.max(0, x - len));
     const top = Math.max(0, Math.min(height - h, y));
     let py = top;
     for (let j = 0; j < height + h; j += h) {
@@ -443,11 +443,11 @@ const drawMarks = (
         break;
       }
     }
-    occupied.push({ w: len, x: left, y: py });
+    occupied.push({ label, w: len, x: left, y: py });
   }
-  for (const [i, p] of occupied.entries()) {
+  for (const p of occupied) {
     fillRect(out, stride, [p.x, p.y, p.w, h], RULER_BG);
-    drawText(out, stride, p.x + 2, p.y + 2, String(marks[i].id));
+    drawText(out, stride, p.x + 2, p.y + 2, p.label);
   }
 };
 

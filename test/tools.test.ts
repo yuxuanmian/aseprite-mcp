@@ -278,3 +278,30 @@ test("native selection clips edits and retains holes with padding", async (t) =>
     /0\.5\.0/u
   );
 });
+
+test("coverage accounts for opaque normal layers outside the filter, ignoring hidden layers", async (t) => {
+  const { run } = await setup(t);
+  const res = await run(`${setupArt}
+ c.rect([1,1,4,4],"#aaa",{fill:true})
+ s.layer("coat");s.cel("coat").map({a:"#fff",b:"#fff8"},["ab"],{x:1,y:1})
+ s.layer("hidden",{visible:false});s.cel("hidden").rect([1,1,4,4],"#fff",{fill:true})
+ const a=await s.analyze({layers:["Layer 1"]})
+ const p=s.probe([1,1,4,4])
+ return [a.layers[0].covered,p.layers.map(l=>l.covered),p.layers[0].shown,p.layers[2].colors]`);
+  assert.deepEqual(res.value, [1, [0, 0, 1], false, ["#aaaaaa"]]);
+});
+test("artist changes above the alphabet limit remain readable as tiles", async (t) => {
+  const { run, link } = await setup(t);
+  const start = await run(`${setupArt}return s.id`);
+  link.artist(start.value as number, "Layer 1", 0, (bytes) => {
+    for (let n = 0; n < 200; n += 1) {
+      bytes.set([n, 100, 90, 255], n * 4);
+    }
+  });
+  const res = await run(`
+ const s=await sprite()
+ const [edit]=await s.changes()
+ const tiles=s.cel(edit.layer,edit.frame).region(edit.rect).smartRead({focus:"all"})
+ return [!!edit.rowError,edit.rows.length,tiles.tiles.length,await s.changes()]`);
+  assert.deepEqual(res.value, [true, 0, 4, []]);
+});

@@ -19,13 +19,13 @@ Requires Aseprite and Node.js 24 or later (it runs the TypeScript sources direct
 1. Clone the repository and build the extension.
 
    ```sh
-   git clone https://github.com/ParthMmm/aseprite-mcp.git
+   git clone https://github.com/yuxuanmian/aseprite-mcp.git
    cd aseprite-mcp
    npm install
    npm run build
    ```
 
-2. For the fork, build and use the bundled **0.5.0** extension (protocol 4) and restart Aseprite. In Aseprite, open **Preferences > Extensions**, choose **Add Extension**, and select `dist/aseprite-mcp.aseprite-extension`.
+2. Use the bundled **0.5.0** extension (protocol 4). In Aseprite, open **Preferences > Extensions**, choose **Add Extension**, and select `dist/aseprite-mcp.aseprite-extension`.
 3. Restart Aseprite.
 4. Print the pairing token.
 
@@ -229,7 +229,7 @@ help(topic?): string
 - `image` loads a PNG as pixels. See [Sprite sheets, GIFs and reference images](#sprite-sheets-gifs-and-reference-images).
 - `part()` lists saved cutouts and masks. `await part("hem", image)` saves one immediately to `part-hem.png` in the allowed sprites folder and replaces any previous copy. `await part("hem")` loads an Image. Use names of 1–60 lowercase ASCII letters, digits, hyphens or underscores.
 - `lib` saves, reads or lists helper code. See [Saved helper code](#saved-helper-code).
-- `help` has the topics `maps`, `region`, `masks`, `review`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
+- `help` has the topics `maps`, `motion`, `drafts`, `paint`, `space`, `region`, `masks`, `review`, `animation`, `layers`, `critique`, `lint`, `view`, `conflicts`, `files`, `export`, `lib` and `palette`.
 
 A `Sprite` has `layers()`, `frames()`, `selection()`, `cel(layer, frame)`, `cels(layer)`, `layer(name, opts)`, `setFrames(count, opts)`, `frame(index, opts)`, `tag(name, from, to, opts)`, `slice(name, opts)`, `slices()`, `view(opts)`, `resize(width, height, opts)`, `lint(opts)`, `palette()`, `setPalette(colors, opts)`, `setColorMode(mode, opts)`, `quantize(colors, opts)`, `commit(label)`, `undo(n)`, `redo(n)`, `changes()`, `save(path)` and `export(name, opts)`.
 
@@ -269,6 +269,8 @@ Rules:
 - `s.tag(name, from, to, { direction })` takes `"forward"`, `"reverse"`, `"pingpong"` or `"pingpong_reverse"`. `"pingpong_reverse"` needs extension 0.4.0 or later.
 
 ### Structure and coordinates
+
+Pass `background` to customize the analysis view. `covered` counts pixels behind fully opaque normal layers. Partial opacity and other blend modes are excluded.
 
 Use `const a = await s.analyze({preview:true,colors:true,components:true})` for numbered layer bounds, centroids and pixel counts. Pick a layer by its 1-based ID with `a.region(1, 8)`, or use `s.cel("arm").region("bounds", 8)`. Query a stack with `s.probe([x,y])`. Regions can convert coordinates, find the closest two visible pixels, measure overlap and align edges. `r.smartRead({focus:"changes",padding:2})` splits large or colorful areas into independent palette tiles. Pass an edited tile to `r.putTile(tile)`. See `help("space")`.
 
@@ -437,7 +439,7 @@ Each program is one undo step in Aseprite. Press Ctrl+Z (Cmd+Z on macOS) to undo
 
 The program edits a private draft of the sprite. At commit, the daemon compares each cel it wrote with what Aseprite holds now. If you changed the same cel meanwhile, the daemon merges both edits. Where you both changed the same pixel, your edit wins. The commit result reports `merged` cels and `lost` pixels. After three failed retries, the commit fails and the agent runs the program again.
 
-`s.changes()` lists what you drew since the agent last looked. Use `s.selection()` or `rect: "selection"` for "this part".
+`s.changes()` lists what you drew since the agent last looked. If a change exceeds the character palette, `rowError` explains how to read the returned rectangle as tiles. Use `s.selection()` or `rect: "selection"` for "this part".
 
 ## Development
 

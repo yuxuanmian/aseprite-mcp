@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Analysis now counts pixels covered by opaque layers. Artist changes exceeding the character palette retain their coordinates with a recovery hint.
+
 - Protocol 4 requires extension 0.5.0. Regions now import native irregular selections including holes and disjoint parts.
 
 - Added named Slice anchors, multi-layer transforms, source-based pose interpolation and motion checks.

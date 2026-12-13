@@ -12,7 +12,7 @@ ramp(base: string, keys: string, o?: { hueShift?: number }): Record<string, stri
 palette(name, colors?): Promise<Record<string, string>>  // load, or save with colors, a named palette
 lib(name?, code?): Promise<string[] | string>  // save, read or list helpers
 use(name): void  // top-level only
-help(topic?): string  // paint, space, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
+help(topic?): string  // paint, space, drafts, motion, maps, region, masks, review, animation, layers, critique, lint, view, conflicts, files, export, lib, palette
 
 Sprite { id, name, width, height, colorMode
   anchor(name, point?); transformGroup(layers,o); tween(o); motionCheck(o?) // help("motion")
@@ -33,11 +33,11 @@ Sprite { id, name, width, height, colorMode
   quantize(colors | Palette, o?: { layer?, dry? }): { pixels, cels, offColors, off }  // snap art to colors
   commit(label?): Promise<{ label, cels, pixels, merged, lost }>  // checkpoint now
   undo(n = 1): Promise<void>; redo(n = 1): Promise<void>
-  changes(): Promise<{ layer, frame, rect, palette, rows }[]>  // the artist's edits since you last looked
+  changes(): Promise<{ layer, frame, rect, palette, rows, rowError? }[]>  // artist edits
   save(nameOrPath?): Promise<string>  // save("slime") -> ~/Pictures/aseprite-mcp/slime.aseprite
   export(name, o?: { scale?, tag?, sheet? = true, gif?, columns?, json?: "aseprite" }): Promise<{ sheet?, json?, gif?, frames, width, height }> }  // sprite sheet PNG + JSON, GIF
 Cel { layer, frame
-  region(rect | "bounds", padding?): Region  // select, extract, paste, patch, reshape, deform, inspect, diff, check, repair, apply. See help("region")
+  region(rect | "bounds", padding?): Region  // smartRead, select, path, transform, variants, inspect, apply. See help("region")
   map(palette, rows, o?: { x?, y?, flip?: "h"|"v"|"hv" }): number  // one char per pixel; "." and " " skip; "#00000000" erases
   px(points: [x, y, color][]): number; line(x0, y0, x1, y1, color): number
   rect(r, color, o?: { fill? }): number; ellipse(r, color, o?: { fill? }): number; fill(x, y, color): number
@@ -113,6 +113,7 @@ const TOPICS: Record<HelpTopic, string> = {
   older extensions drop them without counting.
 - If the artist removed or renamed a layer you write to, the commit fails with a message; call sprite() again.
 - s.changes() lists what the artist drew since you last looked (layer, frame, rect, palette, rows).
+  On palette overflow, rows is empty with rowError. Use a Region and smartRead({focus:"all"}).
   The first call on a sprite compares against the state your first sprite() call saw.
   undo, redo, setPalette and setColorMode re-read the sprite, so changes() then misses artist edits made
   before them. Call s.changes() first if you need those edits.
@@ -391,7 +392,8 @@ return r.apply()
   uses local row numbers and the last read palette. Supply {palette:{e:"#00000000"}} to add an eraser.
 - r.apply() stages changed pixels only and returns the count. Conflicting draft edits throw. Apply before
   structural changes. Use s.view() after apply for the composite. Omit apply for a preview-only run.
-  Region handles last one program. For a later edit, run the short instructions again on a fresh region.`,
+  Region handles last one program. Save r.draft("name") to resume later. See help("drafts") for variants
+  and help("paint") for curves, contours and color.`,
   review: `Region review and repairs
 - r.diff() returns {pixels,added,erased,recolored,bounds,outside}. The reference is the original snapshot
   or last apply. Use {frame:0,layer:"body"} for a different cel in the same sprite, or {composite:true,frame:0}
@@ -414,7 +416,8 @@ const s=await sprite(), a=await s.analyze({preview:true,colors:true,components:t
 const arm=a.region(1,8) // 1-based id and 8px margin, clipped to sprite
 - a.layers (bottom first, no groups) includes id, path, shown (including ancestors), visible pixel bounds,
   pixels, rounded box center and centroid. Optional top 12 colors and largest 8 components. Options frame,
-  layers:[paths], preview (numbered boxes on visible layers), scale. IDs apply only to that analysis.
+  layers:[paths], preview (numbered boxes on visible layers), background, scale. IDs apply only to that analysis.
+  covered counts pixels behind fully opaque normal layers, even if those layers are filtered out of the list.
 - s.probe([x,y],frame) returns composite color and top-first layers under a point. A rect counts pixels instead.
   Includes hidden layers flagged shown:false. s.cel(path).region("bounds",padding) fits visible art.
 - r.at("topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight") returns
